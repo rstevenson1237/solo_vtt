@@ -1,0 +1,10 @@
+// Door kinds. sight="always" lets sight through, "open" only while the door is open, "never" blocks it until you find it.
+door "door"       label="Door"       sight="open"
+door "double"     label="Double"     sight="open"
+door "arch"       label="Archway"    sight="always"
+door "secret"     label="Secret"     sight="open"
+door "locked"     label="Locked"     sight="open"
+door "trapped"    label="Trapped"    sight="open"
+door "portcullis" label="Portcullis" sight="always"
+door "oneway"     label="One-way"    sight="open"
+door "window"     label="Window"     sight="always"

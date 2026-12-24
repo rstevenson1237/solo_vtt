@@ -1,0 +1,50 @@
+@font-face { font-family: Jost; src: url('./fonts/Jost.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: Jost; src: url('./fonts/Jost-Italic.woff2') format('woff2'); font-weight: 100 900; font-style: italic; font-display: swap; }
+
+:root {
+  /* Colours come from content/looks.kdl; App.svelte sets them. */
+  --hit: 36px; --r: 6px; --lift: 0 1px 2px rgb(0 0 0 / .14), 0 4px 14px rgb(0 0 0 / .1);
+  font: 400 15px/1.4 Jost, "Century Gothic", system-ui, sans-serif; color: var(--text); background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+@media (pointer: coarse) { :root { --hit: 44px; font-size: 16px; } }
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+h2 { font-size: 1.2rem; font-weight: 600; } h3 { font-size: 1rem; font-weight: 600; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; } button:disabled { cursor: default; opacity: .4; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.dim { color: var(--dim); } .small { font-size: .87rem; } .num { font-variant-numeric: tabular-nums; }
+.row { display: flex; align-items: center; gap: 8px; } .wrap { flex-wrap: wrap; } .grow { flex: 1; min-width: 0; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.btn, .icon { min-height: var(--hit); border: 1px solid transparent; border-radius: var(--r); background: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.btn { padding: 0 12px; border-color: var(--line); background: var(--panel); font-weight: 500; white-space: nowrap; }
+.icon { width: var(--hit); flex: none; padding: 0; }
+.icon.tight { min-height: 28px; width: 28px; } @media (pointer: coarse) { .icon.tight { min-height: 40px; width: 40px; } }
+.btn:hover:not(:disabled), .icon:hover:not(:disabled) { background: var(--inset); }
+.btn.main { background: var(--accent); border-color: var(--accent); color: var(--accent-text); } .btn.main:hover:not(:disabled) { filter: brightness(1.1); background: var(--accent); }
+.btn.plain { border-color: transparent; background: none; color: inherit; } .btn.plain:hover:not(:disabled) { background: var(--inset); }
+[aria-pressed='true'].btn, [aria-pressed='true'].icon, [aria-checked='true'].icon { background: var(--text); color: var(--panel); border-color: var(--text); }
+.float { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--lift); }
+.sep { width: 1px; align-self: stretch; background: var(--line); margin: 5px 3px; flex: none; }
+
+input[type='text'], input[type='number'], input:not([type]), input[type='search'], select, textarea { min-height: var(--hit); padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--r); background: var(--inset); width: 100%; min-width: 0; }
+textarea { resize: vertical; min-height: 5.5rem; line-height: 1.45; }
+input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; margin: 0; }
+input[type='range'] { accent-color: var(--accent); width: 100%; min-height: 28px; }
+.check { display: inline-flex; align-items: center; gap: 7px; min-height: var(--hit); cursor: pointer; white-space: nowrap; }
+.field { display: grid; gap: 3px; } .field > span { font-size: .87rem; color: var(--dim); }
+
+/* One choice from a few, joined up. */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--panel); flex: none; }
+.seg button { min-height: calc(var(--hit) - 4px); min-width: calc(var(--hit) - 4px); padding: 0 9px; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { background: var(--inset); } .seg button[aria-pressed='true'] { background: var(--text); color: var(--panel); }
+.seg button:focus-visible { outline-offset: -3px; }
+
+.art { width: 28px; height: 28px; display: block; }
+.empty { color: var(--dim); padding: 6px 0; max-width: 34ch; }
+@media (prefers-reduced-motion: no-preference) { .pop { animation: pop .14s ease-out; } @keyframes pop { from { opacity: 0; transform: translateY(4px); } } }

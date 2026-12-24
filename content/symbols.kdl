@@ -1,0 +1,47 @@
+// Dungeon symbols by what they are for. Art comes from artgen, the art tool display-engine uses:
+// every name here is one of its dungeon symbols. "often" is what the tray shows before you open the rest.
+often "stairs-down" "stairs-up" "chest" "trap" "pit" "pillar" "statue" "altar"
+group "Ways" {
+    symbol "stairs" label="Stairs"
+    symbol "stairs-up" label="Stairs up"
+    symbol "stairs-down" label="Stairs down"
+    symbol "spiral-stair" label="Spiral stair"
+    symbol "arch-stair" label="Curved stair"
+    symbol "ladder" label="Ladder"
+    symbol "shaft-up" label="Shaft up"
+    symbol "shaft-down" label="Shaft down"
+    symbol "gate" label="Gate"
+    symbol "curtain" label="Curtain"
+    symbol "arrow" label="Arrow"
+    symbol "curved-arrow" label="Curved arrow"
+}
+group "Hazards" {
+    symbol "trap" label="Trap"
+    symbol "pit" label="Pit"
+    symbol "pit-filled" label="Dark pit"
+    symbol "web" label="Web"
+    symbol "skull" label="Danger"
+    symbol "bones" label="Bones"
+    symbol "rubble" label="Rubble"
+    symbol "fire" label="Brazier"
+}
+group "Furnishings" {
+    symbol "chest" label="Chest"
+    symbol "table" label="Table"
+    symbol "bed" label="Bed"
+    symbol "throne" label="Throne"
+    symbol "barrel" label="Barrel"
+    symbol "crate" label="Crate"
+}
+group "Holy and old" {
+    symbol "altar" label="Altar"
+    symbol "statue" label="Statue"
+    symbol "coffin" label="Coffin"
+    symbol "dais" label="Dais"
+    symbol "pillar" label="Pillar"
+}
+group "Water" {
+    symbol "fountain" label="Fountain"
+    symbol "pool" label="Well"
+    symbol "pool-filled" label="Pool"
+}

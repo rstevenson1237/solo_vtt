@@ -1,0 +1,70 @@
+// The interface of Solo VTT. The tools and their hints are in content/tools.kdl, the only place that lists them.
+app "solo-vtt" users=1 storage="indexeddb" server=#false {
+    rule "one-screen"  "The map never leaves the screen. There are no modes to switch between."
+    rule "one-bar"     "Options show in one place: for the tool in hand, or for the thing picked."
+    rule "undo"        "Everything done to a map can be undone, so nothing asks 'are you sure'. Deleting a whole campaign does."
+    rule "no-referee"  "The app keeps numbers and rolls dice. It never decides what they mean."
+    rule "escape"      "Esc steps back one thing at a time: cancel, let go, then Select."
+}
+
+layout "desktop" min-width=1000 {
+    region "top" edge="top" height=48 {
+        item "campaign-menu" holds="rename, new or open, backup, open backup, look, dice, help"
+        item "map-menu"      holds="every map, add square or hex, generate, picture under the map, rename, delete"
+        item "status"        shows="Saved in this browser | Saving | Not saved"
+        item "undo"; item "redo"; item "find" key="Ctrl K"; item "picture"; item "notebook" key="N"
+    }
+    region "dock" edge="left" { from "content/tools.kdl"; varies-by "map kind" }
+    region "options" edge="top-center" {
+        when "a tool is in hand" shows="that tool's options"
+        when "something is picked" shows="its name and what can be done with it"
+        when "otherwise" shows="nothing"
+        hint "one line under the bar, from the tool"
+    }
+    region "play" edge="bottom-center" {
+        item "dice" sides="4 6 8 10 12 20 100" click="add to the pool" double-click="roll at once"
+        item "roll"
+        item "pool" when="dice are gathered" holds="bonus, best or worst of two, total or each die, clear"
+        item "result" when="just rolled" for="7s"
+        item "timers" show=2
+        item "clock" holds="turn, hour, watch, day, timers"
+        item "pass" square="1 turn, 10 minutes" hex="1 watch, 4 hours" key="."
+    }
+    region "view" edge="bottom-left" holds="zoom out, whole map, zoom in"
+    region "notebook" edge="right" width=344 closable=#true {
+        tab "keys" key="1"; tab "party" key="2"; tab "tables" key="3"; tab "journal" key="4"
+    }
+}
+layout "tablet" max-width=999 { region "notebook" over="map"; region "dock" labels=#false }
+layout "phone" max-width=719 {
+    region "bottom" switches="dock and options | dice and time"
+    region "notebook" over="everything below the top bar"
+}
+
+map {
+    drag "empty space" does="move the map"
+    drag "a thing" does="move it; a room takes what stands in it and its doors along"
+    drag "shift" does="pick several"
+    hold "Alt" does="rock in place of floor; hide in place of reveal"
+    hold "Space" does="move the map with any tool"
+    double-click "a door" does="open or shut it"; double-click "a key or a token" does="open its page"
+    wheel "zoom"; two-fingers "move and zoom"; arrows "walk the picked character"
+}
+explore {
+    unseen "plain paper"; blocks "walls, shut doors"; through "windows, portcullises, arches, open doors"
+    keys "stay out of the notebook until seen"; peek "whole map for now, without marking it seen"
+}
+
+// What became of OSR VTT.
+from "osr-vtt" {
+    merged "main views (map, battle, log, characters)" into="one screen and the notebook"
+    merged "tool rail, drawer, inspector" into="dock and options bar"
+    merged "log, notes, shared notes" into="journal and key notes"
+    merged "profiles, creatures, quick sheets" into="one sheet with fields you choose"
+    merged "battle maps" into="a picture under any map"
+    kept "doors, dungeon symbols, hex terrain, dice, tables, fields, fog brush"
+    added "sight that follows the party, clock and timers, generator, find, backups"
+    cut "edit and view lock" why="undo does the job for one person"
+    cut "rooms, accounts, invites, roles, presence, pings, cursors, handouts" why="there is nobody else"
+    later "import of Universal VTT files, printing to scale, token pictures"
+}

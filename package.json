@@ -1,0 +1,39 @@
+{
+  "name": "solo-vtt",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "shots": "node scripts/shots.mjs"
+  },
+  "dependencies": {
+    "artgen-mapgen": "https://github.com/rstevenson1237/image_tools/releases/download/artgen-v0.16.0/artgen-mapgen-0.15.0.tgz",
+    "clipper-lib": "6.4.2",
+    "display-engine": "https://github.com/rstevenson1237/display_engine/releases/download/v0.2.0/display-engine-0.2.0.tgz",
+    "idb-keyval": "6.3.0",
+    "immer": "11.2.26",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@bgotink/kdl": "0.4.2",
+    "@playwright/test": "1.63.0",
+    "@sveltejs/vite-plugin-svelte": "5.1.1",
+    "@types/clipper-lib": "6.4.0",
+    "@types/node": "22.20.8",
+    "@types/three": "0.187.0",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "4.1.12"
+  }
+}

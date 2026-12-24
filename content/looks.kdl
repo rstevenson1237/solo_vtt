@@ -1,0 +1,13 @@
+// A look colours the app and the map together. "parchment" and "blue" carry the two OSR VTT themes' map colours.
+look "graph" label="Graph paper" scheme="light" {
+    ui bg="#e4ebf0" panel="#fbfcfd" inset="#edf2f5" line="#c3d0d9" text="#16232e" dim="#4b5f6e" accent="#b3331f" accent-text="#ffffff" focus="#1c6ea8"
+    map paper="#f4f8fa" rock="#f4f8fa" hatch="#5b7f97" floor="#ffffff" wall="#14222d" grid="#9cc3d8" ink="#14222d" select="#c8391f" fog="#e4ebf0"
+}
+look "blue" label="Module blue" scheme="light" {
+    ui bg="#dbe4ec" panel="#ffffff" inset="#eef2f6" line="#b8c4d1" text="#1a2733" dim="#4d5c6a" accent="#23598f" accent-text="#ffffff" focus="#23598f"
+    map paper="#2f6fb0" rock="#2f6fb0" hatch="" floor="#ffffff" wall="#1d4f82" grid="#8db4d9" ink="#1a3f66" select="#e8a33d" fog="#d3dde8"
+}
+look "parchment" label="Parchment by candle" scheme="dark" {
+    ui bg="#1b1712" panel="#241f18" inset="#14110d" line="#4a4030" text="#ece6d8" dim="#b3a68c" accent="#f2c98a" accent-text="#241a0c" focus="#6fa8dc"
+    map paper="#1c1712" rock="#1c1712" hatch="#4d412f" floor="#e8ddc4" wall="#0e0b08" grid="#b8a988" ink="#241a10" select="#d9541e" fog="#14110d"
+}

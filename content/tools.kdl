@@ -1,0 +1,27 @@
+// Every drawing tool. The dock, the shortcut sheet, the command palette and the key handler all read this file.
+// on= says which map kinds offer the tool. hint is the one line shown beside the tool's options.
+group "move" {
+    tool "select" label="Select" key="V" on="square hex" hint="Drag things to move them, or empty space to move the map."
+}
+group "floor" {
+    tool "room"     label="Room"     key="R" on="square" hint="Drag out a room. Hold Alt to dig rock back in."
+    tool "corridor" label="Corridor" key="C" on="square" hint="Drag for a bend, or click point to point and double-click to finish."
+    tool "cave"     label="Cave"     key="B" on="square" hint="Paint rough floor. Hold Alt to paint rock."
+    tool "wall"     label="Wall"     key="W" on="square" hint="Click each corner, double-click to finish."
+    tool "terrain"  label="Terrain"  key="R" on="hex"    hint="Drag across hexes to paint them."
+    tool "road"     label="Road"     key="C" on="hex"    hint="Click hex to hex, double-click to finish."
+    tool "river"    label="River"    key="B" on="hex"    hint="Click hex to hex, double-click to finish."
+    tool "erase"    label="Erase"    key="E" on="square hex" hint="Click a thing to remove it, or drag a box to fill with rock." hint-hex="Click or drag over hexes to clear them."
+}
+group "place" {
+    tool "door"   label="Door"      key="D" on="square" hint="Point at a wall or a passage and click."
+    tool "symbol" label="Symbols"   key="S" on="square" hint="Click to place. Press [ or ] to turn it."
+    tool "site"   label="Sites"     key="S" on="hex"    hint="Click a hex to place a site. Click again to remove it."
+    tool "key"    label="Key"       key="K" on="square hex" hint="Click to number a place and write its notes."
+    tool "text"   label="Text"      key="T" on="square hex" hint="Click where the words should go."
+    tool "pen"    label="Pen"       key="P" on="square hex" hint="Draw freehand."
+}
+group "look" {
+    tool "measure" label="Measure" key="M" on="square hex" hint="Drag to measure. Click to add corners, Esc to clear."
+    tool "fog"     label="Explore" key="F" on="square hex" hint="Paint to reveal. Hold Alt to hide again."
+}

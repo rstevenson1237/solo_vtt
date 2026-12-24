@@ -1,0 +1,95 @@
+// Dice and tables. The seed decides every face; the 3D dice only act it out.
+import { Random } from 'display-engine/core';
+import type { Table } from './content';
+
+export const SIDES = [4, 6, 8, 10, 12, 20, 100];
+export interface Pool { dice: number[]; bonus: number; mode: 'sum' | 'each'; edge: '' | 'adv' | 'dis' }
+export interface Die { sides: number; value: number; dropped: boolean }
+export interface Result { pool: Pool; dice: Die[]; total: number; title: string; text: string; bands: string[] }
+
+export const emptyPool = (): Pool => ({ dice: [], bonus: 0, mode: 'sum', edge: '' });
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
+const signed = (n: number) => (n ? (n < 0 ? ` − ${-n}` : ` + ${n}`) : '');
+
+export function poolText(p: Pool): string {
+  const by = new Map<number, number>();
+  for (const s of p.dice) by.set(s, (by.get(s) ?? 0) + 1);
+  const dice = [...by].map(([s, n]) => `${n > 1 ? n : ''}d${s}`).join(' + ');
+  return dice + signed(p.bonus) + (p.mode === 'each' && p.dice.length > 1 ? ', each' : '') + (p.edge === 'adv' ? ', best of two' : p.edge === 'dis' ? ', worst of two' : '');
+}
+/** The OSR d6: 4 or more succeeds, 2 or 3 comes at a cost, 1 fails. Shown for d6s read one by one. */
+const band = (v: number) => (v >= 4 ? 'success' : v >= 2 ? 'complication' : 'failure');
+
+export function roll(pool: Pool, seed = newSeed()): Result {
+  const rnd = new Random(seed), dice: Die[] = [];
+  const kept: number[] = [];
+  for (const sides of pool.dice) {
+    const a: Die = { sides, value: rnd.int(1, sides), dropped: false };
+    dice.push(a);
+    if (pool.edge) {
+      const b: Die = { sides, value: rnd.int(1, sides), dropped: false };
+      dice.push(b);
+      const worse = (pool.edge === 'adv') === (a.value >= b.value) ? b : a;
+      worse.dropped = true;
+      kept.push(worse === a ? b.value : a.value);
+    } else kept.push(a.value);
+  }
+  const total = kept.reduce((s, v) => s + v, pool.bonus);
+  const each = pool.mode === 'each' && kept.length > 1;
+  const title = each ? kept.map((v) => v + pool.bonus).join(', ') : String(total);
+  const bands = pool.mode === 'each' ? pool.dice.map((s, i) => (s === 6 ? band(kept[i]!) : '')) : [];
+  return { pool, dice, total, title, text: poolText(pool), bands };
+}
+
+/** Reads "2d6+1", "d20 adv" or "3d6 each". Null when it is not dice. */
+export function parsePool(text: string): Pool | null {
+  const p = emptyPool();
+  let rest = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (/\badv\b/.test(rest)) p.edge = 'adv'; else if (/\bdis\b/.test(rest)) p.edge = 'dis';
+  if (/\beach\b/.test(rest)) p.mode = 'each';
+  rest = rest.replace(/\b(adv|dis|each)\b/g, '').replace(/−/g, '-').replace(/\s/g, '').replace(/d%/g, 'd100');
+  if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/.test(rest)) return null;
+  for (const [, sign, n, d, flat] of rest.matchAll(/([+-]?)(?:(\d*)d(\d+)|(\d+))/g)) {
+    if (d) {
+      const count = n ? +n : 1, sides = +d;
+      if (sign === '-' || count < 1 || sides < 2 || sides > 1000 || p.dice.length + count > 40) return null;
+      p.dice.push(...Array(count).fill(sides));
+    } else p.bonus += (sign === '-' ? -1 : 1) * +flat!;
+  }
+  return p.dice.length ? p : null;
+}
+
+/** Rolls a table, filling [[2d6]] with a roll and [[@Name]] with a row of another table. */
+export function rollTable(table: Table, all: Table[], seed = newSeed(), depth = 0): string {
+  const rnd = new Random(seed), sum = table.rows.reduce((n, r) => n + r.weight, 0);
+  if (!table.rows.length || sum <= 0) return 'This table has no rows.';
+  let at = rnd.next() * sum;
+  const row = table.rows.find((r) => (at -= r.weight) < 0) ?? table.rows[table.rows.length - 1]!;
+  return row.text.replace(/\[\[(.+?)\]\]/g, (whole, inner: string) => {
+    const name = /^(?:@|table:)(.+)$/i.exec(inner)?.[1]?.trim().toLowerCase();
+    if (name) {
+      const next = all.find((t) => t.name.toLowerCase() === name);
+      return next && depth < 6 ? rollTable(next, all, rnd.int(0, 2 ** 31), depth + 1) : whole;
+    }
+    const pool = parsePool(inner);
+    return pool ? String(roll(pool, rnd.int(0, 2 ** 31)).total) : whole;
+  });
+}
+
+/** Reads a table from JSON ({name, rows}) or from lines of text, each "weight,result" or just "result". */
+export function readTable(text: string, name: string): Omit<Table, 'id'> {
+  const clean = (rows: any[]) => rows.map((r) => (typeof r === 'string' ? { text: r, weight: 1 } : { text: String(r?.text ?? ''), weight: Math.max(0, Number(r?.weight ?? 1)) || 1 })).filter((r) => r.text);
+  if (/^\s*[{[]/.test(text) && !/^\s*\[\[/.test(text)) {
+    let j: any;
+    try { j = JSON.parse(text); } catch { throw new Error('That table looks like JSON but could not be read.'); }
+    const rows = Array.isArray(j) ? j : j.rows;
+    if (!Array.isArray(rows)) throw new Error('That JSON has no "rows" list.');
+    return { name: j.name || name, rows: clean(rows) };
+  }
+  const rows = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^weight\s*,/i.test(l)).map((l) => {
+    const m = /^(\d+)\s*,\s*(.+)$/.exec(l);
+    return m ? { weight: Math.max(1, +m[1]!), text: m[2]!.replace(/^"(.*)"$/, '$1').replace(/""/g, '"') } : { weight: 1, text: l };
+  });
+  return { name, rows };
+}
+export const tableText = (t: Table) => t.rows.map((r) => (r.weight > 1 || /^\d+\s*,/.test(r.text) ? `${r.weight}, ${r.text}` : r.text)).join('\n');

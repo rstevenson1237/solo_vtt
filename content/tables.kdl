@@ -1,0 +1,38 @@
+// Tables a new campaign starts with. weight= is how many faces a row takes; [[2d6]] rolls dice, [[@Name]] rolls a table.
+table "Oracle: yes or no" {
+    row "No, and it gets worse."
+    row "No." weight=2
+    row "Yes, but there is a cost." weight=2
+    row "Yes." weight=2
+    row "Yes, and better than you hoped."
+}
+table "Wandering monsters" {
+    row "[[2d4]] giant rats, gnawing at something." weight=3
+    row "[[1d6]] skeletons on a patrol nobody ordered." weight=2
+    row "[[1d6]] goblins arguing over a map. [[@Reaction]]" weight=2
+    row "A gelatinous cube, silent, filling the passage."
+    row "A lost torchbearer. [[@Reaction]]"
+    row "Only a cold draught and a distant door closing." weight=3
+}
+table "Room contents" {
+    row "Empty, with old signs of use." weight=6
+    row "A monster. [[@Wandering monsters]]" weight=4
+    row "A monster guarding treasure. [[@Wandering monsters]] [[@Treasure]]" weight=3
+    row "A trap." weight=3
+    row "Unguarded treasure. [[@Treasure]]"
+    row "Something strange that wants an answer." weight=3
+}
+table "Treasure" {
+    row "[[3d6]] silver pieces, black with age." weight=4
+    row "[[2d6]] gold pieces in a rotten purse." weight=3
+    row "A gem worth [[1d6]]0 gp." weight=2
+    row "A stoppered potion, label gone."
+    row "A scroll, half eaten by damp."
+}
+table "Reaction" {
+    row "They attack."
+    row "Hostile, weapons out." weight=3
+    row "Wary and undecided." weight=4
+    row "Willing to talk." weight=3
+    row "Friendly."
+}

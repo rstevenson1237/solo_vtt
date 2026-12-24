@@ -1,0 +1,1 @@
+{ "name": "Solo VTT", "short_name": "Solo VTT", "start_url": "./", "display": "standalone", "background_color": "#e4ebf0", "theme_color": "#e4ebf0", "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

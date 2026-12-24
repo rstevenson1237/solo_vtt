@@ -1,0 +1,65 @@
+// Hex terrain. Kinds, labels and colours follow the OSR VTT reference (04-map-hex); grouping and glyphs are new.
+// glyphs are drawn by src/lib/hexart.ts, so there are no image files to load.
+family "Open" {
+    terrain "plains" label="Plains" color="#d8cf94" ink="#2b2b2b" glyphs="tuft tuft"
+    terrain "grassland" label="Grassland" color="#9ecd70" ink="#243616" glyphs="tuft tuft tuft"
+    terrain "barren" label="Barren" color="#a89a78" ink="#2b2b2b" glyphs="stone stone"
+    terrain "cultivatedfarmland" label="Cultivated Farmland" color="#d6d185" ink="#403417" glyphs="field"
+    terrain "badlands" label="Badlands" color="#a49a94" ink="#2a2522" glyphs="mesa"
+    terrain "brokenlands" label="Brokenlands" color="#9a928d" ink="#272321" glyphs="mesa stone"
+}
+family "Woods" {
+    terrain "forest" label="Forest" color="#5fbc5c" ink="#1e2c17" glyphs="tree tree"
+    terrain "forest-heavy" label="Heavy Forest" color="#4bb847" ink="#162310" glyphs="tree tree tree tree"
+    terrain "forest-mixed" label="Mixed Forest" color="#77b96a" ink="#232c16" glyphs="tree pine"
+    terrain "forest-mixed-heavy" label="Heavy Mixed Forest" color="#5fb04f" ink="#1b2310" glyphs="tree pine tree pine"
+    terrain "tree-deciduous" label="Deciduous Trees" color="#5c8a4a" ink="#f2f2f2" glyphs="tree"
+    terrain "deadforest" label="Dead Forest" color="#b3aba2" ink="#312a25" glyphs="snag snag"
+    terrain "forested-hills" label="Forested Hills" color="#83c37f" ink="#2f2d18" glyphs="hill tree"
+    terrain "forested-mountain" label="Forested Mountain" color="#95bd93" ink="#372b1f" glyphs="peak tree"
+    terrain "forested-mountains" label="Forested Mountains" color="#7db27b" ink="#32261b" glyphs="peak peak tree"
+    terrain "forest-mixed-hills" label="Mixed Forest Hills" color="#93c68b" ink="#303018" glyphs="hill tree pine"
+    terrain "forest-mixed-mountain" label="Mixed Forest Mountain" color="#88b983" ink="#35291d" glyphs="peak tree pine"
+    terrain "forest-mixed-mountains" label="Mixed Forest Mountains" color="#6ead67" ink="#2f2418" glyphs="peak peak tree pine"
+}
+family "Evergreen" {
+    terrain "evergreen" label="Evergreen" color="#55af9d" ink="#122b28" glyphs="pine pine"
+    terrain "evergreen-heavy" label="Heavy Evergreen" color="#53b29f" ink="#0c221f" glyphs="pine pine pine pine"
+    terrain "tree-evergreen" label="Evergreen Trees" color="#2e5c38" ink="#f2f2f2" glyphs="pine"
+    terrain "evergreen-hills" label="Evergreen Hills" color="#6bb3a1" ink="#142e29" glyphs="hill pine"
+    terrain "evergreen-mountain" label="Evergreen Mountain" color="#90bbb5" ink="#372b20" glyphs="peak pine"
+    terrain "evergreen-mountains" label="Evergreen Mountains" color="#77aca5" ink="#31261c" glyphs="peak peak pine"
+}
+family "Jungle" {
+    terrain "jungle" label="Jungle" color="#8ab536" ink="#242b0d" glyphs="palm palm"
+    terrain "jungle-heavy" label="Heavy Jungle" color="#85af31" ink="#1a2009" glyphs="palm palm palm palm"
+    terrain "jungle-hills" label="Jungle Hills" color="#96bb3e" ink="#282e0f" glyphs="hill palm"
+    terrain "jungle-mountain" label="Jungle Mountain" color="#9bb663" ink="#34291d" glyphs="peak palm"
+    terrain "jungle-mountains" label="Jungle Mountains" color="#8ba94c" ink="#2e2419" glyphs="peak peak palm"
+}
+family "Wet" {
+    terrain "water" label="Water" color="#64b1d8" ink="#1c4a66" glyphs="wave wave"
+    terrain "marsh" label="Marsh" color="#98c3ad" ink="#1d3525" glyphs="reed wave"
+    terrain "swamp" label="Swamp" color="#7ab8a1" ink="#183024" glyphs="reed tree wave"
+    terrain "reed" label="Reeds" color="#8ea56a" ink="#2b2b2b" glyphs="reed reed reed"
+    terrain "reefs" label="Reefs" color="#8cc9de" ink="#153647" glyphs="stone wave stone"
+}
+family "High" {
+    terrain "hills" label="Hills" color="#d3b769" ink="#3b2816" glyphs="hill hill"
+    terrain "mountain" label="Mountain" color="#c79c57" ink="#392314" glyphs="peak"
+    terrain "mountains" label="Mountains" color="#c69a53" ink="#392314" glyphs="peak peak"
+    terrain "mountain-minor" label="Mountains (Minor)" color="#a08f74" ink="#2b2b2b" glyphs="peak hill"
+    terrain "mountain-major" label="Mountains (Major)" color="#75757a" ink="#f2f2f2" glyphs="peak peak peak"
+    terrain "mountain-snow" label="Snow-capped Mountain" color="#c2aa8e" ink="#212c3b" glyphs="snow"
+    terrain "mountains-snow" label="Snow-capped Mountains" color="#bba081" ink="#1d2734" glyphs="snow snow"
+    terrain "volcano" label="Volcano" color="#c8966a" ink="#411210" glyphs="volcano"
+    terrain "volcano-dormant" label="Dormant Volcano" color="#c2a78e" ink="#362821" glyphs="volcano stone"
+    terrain "snowfields" label="Snowfields" color="#d9e3e8" ink="#1e3448" glyphs="dot dot dot"
+}
+family "Dry" {
+    terrain "desert" label="Desert" color="#e0ce85" ink="#422d15" glyphs="dot dot"
+    terrain "dunes" label="Sand Dunes" color="#d9c278" ink="#3d2914" glyphs="dune dune"
+    terrain "desert-rocky" label="Rocky Desert" color="#c0955d" ink="#362216" glyphs="dune stone"
+    terrain "cactus" label="Cactus" color="#bebe74" ink="#283319" glyphs="cactus cactus"
+    terrain "cactus-heavy" label="Heavy Cactus" color="#b0b04f" ink="#212a13" glyphs="cactus cactus cactus cactus"
+}
