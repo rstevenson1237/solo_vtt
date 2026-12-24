@@ -14,6 +14,7 @@ This is a working prototype of the interface. Expect it to change, and keep back
 - Room keys with notes, which can lead from one map to another
 - Unexplored ground that opens up as the party walks, with walls and shut doors blocking the view and the way
 - Party, foes and initiative by side or one by one, with sheet fields you choose
+- Two sets of rules: D&D, or the Action Dice rules of setting_builder, with characters brought in from its Party page
 - Maps from Dungeondraft, Dungeon Alchemist and others (`.dd2vtt`, `.df2vtt`, `.uvtt`), with their walls and doors
 - Pictures on tokens
 - 3D dice for everything the app rolls, thrown together when several people roll at once; random tables, a clock, torches and repeating checks, and a journal that collects all of it
@@ -38,6 +39,7 @@ npm run dev
 | Path | What |
 | --- | --- |
 | `docs/ui.kdl` | The interface as a spec: regions, what each shows and when, and what was kept or cut from OSR VTT |
+| `content/rules.kdl` | The rules a campaign can use, and their sheets. Action Dice follow setting_builder's `campaign/Designer_Notes.md`. |
 | `content/*.kdl` | Tools, doors, symbols, sites, terrain, looks and starter tables. Edit these to change the app's content. |
 | `src/lib` | The model, geometry, dice, drawing and storage |
 | `src/ui` | The screen |

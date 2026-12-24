@@ -1,6 +1,6 @@
 // What a campaign is. Everything here is plain JSON: it is what the browser stores and what a backup file holds.
 import type { MapKind, Table } from './content';
-import { STARTER_TABLES } from './content';
+import { RULES, STARTER_TABLES } from './content';
 
 /** Square maps use grid cells, hex maps use hex-widths-from-centre units. Never pixels. */
 export type Pt = [number, number];
@@ -28,16 +28,25 @@ export interface GameMap {
     /** Show the walls laid over it, which otherwise only appear while walls are being drawn. */
     lines?: boolean };
 }
-export type FieldType = 'number' | 'counter' | 'roll' | 'text';
-export interface Field { id: string; label: string; type: FieldType; start: string }
+export type Side = 'party' | 'foe';
+export type FieldType = 'number' | 'counter' | 'roll' | 'dice' | 'text';
+export interface Field { id: string; label: string; type: FieldType; start: string;
+  /** Only this side's sheets have it. */
+  on?: Side }
 export interface Actor {
-  id: string; name: string; letter: string; color: string; side: 'party' | 'foe';
+  id: string; name: string; letter: string; color: string; side: Side;
   fields: Record<string, string>; note: string;
   mapId?: string; x: number; y: number; init?: number; down?: boolean;
   /** A square portrait, as a data URL. */
   pic?: string;
   /** The letters were typed by hand, so a new name leaves them alone. */
   ownLetter?: boolean;
+  /** Which Action Dice they declare in a fight, by field. */
+  die?: string;
+  /** Every die they rolled this round, when there was more than one. */
+  rolls?: number[];
+  /** The Party page's id for the sheet this came from. */
+  sheet?: string;
 }
 export interface Timer { id: string; name: string; left: number; every: number; table?: string;
   /** With a table: how many times in six the check comes up. Left out, it always does. */
@@ -45,10 +54,14 @@ export interface Timer { id: string; name: string; left: number; every: number; 
 export interface Entry { id: string; at: number; clock: number; type: 'note' | 'roll' | 'table' | 'time' | 'fight'; title: string; text?: string }
 export interface Fight { mode: 'side' | 'each'; round: number; turn: number; first?: 'party' | 'foe';
   /** Whose turn it is when everybody acts alone. */
-  who?: string }
+  who?: string;
+  /** Encounter Initiative, before the round's dice are thrown. */
+  declaring?: boolean }
 
 export interface Campaign {
   format: 'solo-vtt'; version: 1;
+  /** Which of content/rules.kdl it is played by. Left out, the first. */
+  rules?: string;
   id: string; name: string; made: number; changed: number; backedUp?: number;
   mapId: string; maps: GameMap[];
   actors: Actor[]; fields: Field[];
@@ -70,17 +83,12 @@ export const newMap = (kind: MapKind, name: string): GameMap => ({
   fog: { on: false, seen: {}, radius: kind === 'hex' ? 1 : 4 },
 });
 
-export function newCampaign(name: string, map: GameMap): Campaign {
-  const now = Date.now();
+export function newCampaign(name: string, map: GameMap, rules = ''): Campaign {
+  const now = Date.now(), set = RULES.find((r) => r.id === rules) ?? RULES[0]!;
   return {
-    format: 'solo-vtt', version: 1, id: uid(), name, made: now, changed: now, mapId: map.id, maps: [map],
+    format: 'solo-vtt', version: 1, ...(set !== RULES[0] ? { rules: set.id } : {}), id: uid(), name, made: now, changed: now, mapId: map.id, maps: [map],
     actors: [], tables: STARTER_TABLES.map((t) => ({ ...t, id: uid() })),
-    fields: [
-      { id: 'hp', label: 'HP', type: 'counter', start: '6' },
-      { id: 'ac', label: 'AC', type: 'number', start: '10' },
-      { id: 'hit', label: 'To hit', type: 'roll', start: 'd20' },
-      { id: 'init', label: 'Initiative', type: 'roll', start: 'd6' },
-    ],
+    fields: set.fields.map((f) => ({ ...f })),
     clock: 8 * 60, timers: [], log: [],
   };
 }

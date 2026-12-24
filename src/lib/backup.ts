@@ -1,6 +1,6 @@
 // Reads a backup file. Nothing in it is trusted: each part is rebuilt piece by piece, so a damaged file opens with
 // what can be saved of it and can never stop the app from starting.
-import { DOORS, doorKind, TERRAIN } from './content';
+import { DOORS, doorKind, RULES, TERRAIN } from './content';
 import { newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type Field, type GameMap, type Item, type Pt, type Timer } from './model';
 
 const num = (v: unknown, or = 0, lo = -1e5, hi = 1e5) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or);
@@ -50,18 +50,18 @@ export function readBackup(text: string): Campaign {
   try { c = JSON.parse(text); } catch { throw new Error('That file is not a Solo VTT backup.'); }
   if (c?.format !== 'solo-vtt' || !list(c.maps).length) throw new Error('That file is not a Solo VTT backup.');
   if (c.version > 1) throw new Error('That backup was made by a newer version of Solo VTT. Reload this page and try again.');
-  const mapId = ids(), maps = list(c.maps, 500).map((m) => map(m, mapId(m.id))), base = newCampaign(str(c.name, 'Campaign', 200) || 'Campaign', maps[0]!);
+  const mapId = ids(), maps = list(c.maps, 500).map((m) => map(m, mapId(m.id))), base = newCampaign(str(c.name, 'Campaign', 200) || 'Campaign', maps[0]!, str(c.rules, '', 60));
   const own = ids(), has = new Set(maps.map((m) => m.id));
   const tables = Array.isArray(c.tables) ? list(c.tables, 2000).map((t) => ({ id: own(t.id), name: str(t.name, 'Table', 200), rows: list(t.rows).map((r) => ({ text: str(r.text), weight: num(r.weight, 1, 0.001) })) })) : base.tables;
-  const fields: Field[] = Array.isArray(c.fields) ? list(c.fields, 100).map((f) => ({ id: own(f.id), label: str(f.label, 'Field', 60), type: ['number', 'counter', 'roll', 'text'].includes(f.type) ? f.type : 'text', start: str(f.start, '', 200) })) : base.fields;
+  const fields: Field[] = Array.isArray(c.fields) ? list(c.fields, 100).map((f) => ({ id: own(f.id), label: str(f.label, 'Field', 60), type: ['number', 'counter', 'roll', 'dice', 'text'].includes(f.type) ? f.type : 'text', start: str(f.start, '', 200), ...(f.on === 'party' || f.on === 'foe' ? { on: f.on } : {}) })) : base.fields;
   const actors = list(c.actors, 2000).map((a): Actor => ({
     id: own(a.id), name: str(a.name, 'Nobody', 200), letter: str(a.letter, '?', 3) || '?', color: colour(a.color, '#3d4a55'), side: a.side === 'foe' ? 'foe' : 'party',
     fields: Object.fromEntries(Object.entries(a.fields && typeof a.fields === 'object' ? a.fields : {}).slice(0, 200).map(([k, v]) => [k, str(v, '', 2000)])), note: str(a.note), x: num(a.x), y: num(a.y),
-    ...(has.has(a.mapId) ? { mapId: a.mapId } : {}), ...(Number.isFinite(a.init) ? { init: a.init } : {}), ...(typeof a.down === 'boolean' ? { down: a.down } : {}), ...(a.ownLetter ? { ownLetter: true } : {}), ...(typeof a.pic === 'string' && a.pic.length < 2e6 && PORTRAIT.test(a.pic) ? { pic: a.pic } : {}),
+    ...(has.has(a.mapId) ? { mapId: a.mapId } : {}), ...(Number.isFinite(a.init) ? { init: a.init } : {}), ...(typeof a.down === 'boolean' ? { down: a.down } : {}), ...(a.ownLetter ? { ownLetter: true } : {}), ...(a.die ? { die: str(a.die, '', 60) } : {}), ...(a.sheet ? { sheet: str(a.sheet, '', 60) } : {}), ...(Array.isArray(a.rolls) ? { rolls: a.rolls.slice(0, 40).map((n: unknown) => num(n)) } : {}), ...(typeof a.pic === 'string' && a.pic.length < 2e6 && PORTRAIT.test(a.pic) ? { pic: a.pic } : {}),
   }));
   const timers = list(c.timers, 200).map((t): Timer => ({ id: own(t.id), name: str(t.name, 'Timer', 100), left: num(t.left, 0, 0), every: num(t.every, 0, 0), ...(tables.some((b) => b.id === t.table) ? { table: t.table } : {}), ...(Number.isFinite(t.chance) ? { chance: num(t.chance, 1, 1, 6) } : {}) }));
   const log = list(c.log, 100_000).map((e): Entry => ({ id: own(e.id), at: num(e.at, 0, 0, 1e14), clock: num(e.clock, 0, 0, 1e9), type: ['note', 'roll', 'table', 'time', 'fight'].includes(e.type) ? e.type : 'note', title: str(e.title), ...(e.text ? { text: str(e.text) } : {}) }));
-  const f = c.fight, fight = f && typeof f === 'object' && actors.some((a) => a.init !== undefined) ? { mode: f.mode === 'each' ? 'each' as const : 'side' as const, round: num(f.round, 1, 1), turn: num(f.turn, 0, 0, 1), first: f.first === 'foe' ? 'foe' as const : 'party' as const, ...(actors.some((a) => a.id === f.who) ? { who: f.who } : {}) } : undefined;
-  return { ...base, id: str(c.id, '', 60) || base.id, made: num(c.made, base.made, 0, 1e14), changed: num(c.changed, base.changed, 0, 1e14), ...(Number.isFinite(c.backedUp) ? { backedUp: c.backedUp } : {}),
+  const f = c.fight, fight = f && typeof f === 'object' && (f.declaring || actors.some((a) => a.init !== undefined)) ? { mode: f.mode === 'each' ? 'each' as const : 'side' as const, round: num(f.round, 1, 1), turn: num(f.turn, 0, 0, 1), first: f.first === 'foe' ? 'foe' as const : 'party' as const, ...(actors.some((a) => a.id === f.who) ? { who: f.who } : {}), ...(f.declaring ? { declaring: true } : {}) } : undefined;
+  return { ...base, id: str(c.id, '', 60) || base.id, made: num(c.made, base.made, 0, 1e14), changed: num(c.changed, base.changed, 0, 1e14), ...(RULES.some((r) => r.id === c.rules) ? { rules: c.rules } : {}), ...(Number.isFinite(c.backedUp) ? { backedUp: c.backedUp } : {}),
     maps, mapId: has.has(c.mapId) ? c.mapId : maps[0]!.id, tables, fields, actors, timers, log, clock: num(c.clock, 480, 0, 1e9), ...(fight ? { fight } : {}) };
 }

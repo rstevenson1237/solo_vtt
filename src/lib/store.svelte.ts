@@ -7,13 +7,14 @@ import {
 } from './model';
 import { cellsBetween, hexAt, hexesWithin, hexKey, inRing, itemBox, seenFrom } from './geo';
 import { entranceOf } from './generate';
+import { bumped, diceText, readDice, startFields, usesActionDice } from './rules';
 import { march, nearestFloor, standing } from './walk';
 import { D6, emptyPool, roll, rollTable, type Part, type Pool, type Result, type Throw } from './dice';
 
 const db = createStore('solo-vtt', 'campaigns');
 export interface Summary { id: string; name: string; changed: number; maps: number; backedUp?: number }
-type Step = Pick<Campaign, 'maps' | 'mapId' | 'actors' | 'tables' | 'clock' | 'timers' | 'fight' | 'fields' | 'name'>;
-const stepOf = (c: Campaign): Step => ({ maps: c.maps, mapId: c.mapId, actors: c.actors, tables: c.tables, clock: c.clock, timers: c.timers, fight: c.fight, fields: c.fields, name: c.name });
+type Step = Pick<Campaign, 'maps' | 'mapId' | 'actors' | 'tables' | 'clock' | 'timers' | 'fight' | 'fields' | 'name' | 'rules'>;
+const stepOf = (c: Campaign): Step => ({ maps: c.maps, mapId: c.mapId, actors: c.actors, tables: c.tables, clock: c.clock, timers: c.timers, fight: c.fight, fields: c.fields, name: c.name, rules: c.rules });
 
 const saved = <T extends object>(key: string, start: T): T => {
   try { return { ...start, ...JSON.parse(localStorage.getItem(key) ?? '{}') }; } catch { return start; }
@@ -22,7 +23,7 @@ const dark = typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-sch
 export type Tab = 'keys' | 'party' | 'tables' | 'journal';
 export type Dialog = '' | 'start' | 'export' | 'generate' | 'find' | 'help' | 'fields';
 
-const partyToken = (): Actor => ({ id: uid(), name: 'Party', letter: 'P', color: COLOURS[3]!, side: 'party', fields: { hp: '6/6', ac: '10', hit: 'd20', init: 'd6' }, note: '', x: 0, y: 0 });
+export const partyToken = (c: Campaign): Actor => ({ id: uid(), name: 'Party', letter: 'P', color: COLOURS[3]!, side: 'party', fields: startFields(c.fields, 'party'), note: '', x: 0, y: 0 });
 
 class App {
   doc = $state.raw<Campaign>(newCampaign('Untitled campaign', newMap('square', 'Level 1')));
@@ -60,7 +61,7 @@ class App {
   size = $state.raw({ w: 800, h: 600 });
 
   set = $state(saved('solo-vtt:settings', {
-    look: dark ? 'parchment' : 'graph', grid: true, dice3d: true,
+    look: dark ? 'parchment' : 'graph', rules: 'dnd', grid: true, dice3d: true,
     snap: 'cell' as 'cell' | 'half' | 'free',
     sides: 0, width: 1, brush: 2, autoDoors: false, autoKey: false, eraseBrush: false, together: true,
     door: 'door', symbol: 'chest', symbolAngle: 0, terrain: 'forest', site: 'village', lineOf: 0,
@@ -266,7 +267,7 @@ class App {
   enter(m: GameMap) {
     let going = this.here.filter((a) => a.side === 'party').map((a) => a.id);
     if (!going.length) going = this.doc.actors.filter((a) => a.side === 'party' && !a.mapId).map((a) => a.id);
-    this.edit((d) => { d.maps.push(m as Draft<GameMap>); d.mapId = m.id; if (!d.actors.some((a) => a.side === 'party')) { const a = partyToken(); d.actors.push(a); going = [a.id]; } }, 'arrive');
+    this.edit((d) => { d.maps.push(m as Draft<GameMap>); d.mapId = m.id; if (!d.actors.some((a) => a.side === 'party')) { const a = partyToken(this.doc); d.actors.push(a); going = [a.id]; } }, 'arrive');
     this.arrive(going, entranceOf(m)); this.endGroup();
     this.selected = []; this.actorId = going[0] ?? ''; this.tool = 'select'; this.fit();
   }
@@ -284,12 +285,31 @@ class App {
   /** Journal lines written since the dice left the hand wait until they land. */
   hushed(e: Entry) { return this.throwing && e.at >= this.throwAt; }
 
-  rollPool(pool: Pool, why = ''): Result {
-    const r = roll(pool);
+  /** Whether this campaign is played with Action Dice. */
+  get action() { return usesActionDice(this.doc); }
+  rollPool(asked: Pool, why = ''): Result {
+    // With Action Dice every die is read by itself, so a lone die or dice read one by one show how they came out.
+    const pool: Pool = this.action && (asked.dice.length === 1 || asked.mode === 'each') ? { ...asked, mode: 'each', banded: true } : asked, r = roll(pool);
     void this.throwDice({ parts: [why ? { ...r, text: `${why}: ${r.text}` } : r], say: '' });
     this.log('roll', `${why || r.text} → ${r.title}`, r.dice.map((d) => `${d.dropped ? '(' : ''}${d.value}${d.dropped ? ')' : ''}`).join(' '));
     return r;
   }
+  /** Rolls one of somebody's Action Dice. When it comes at a cost or fails, offers to take the die; keeping it is up to you. */
+  async rollAction(a: Actor, fieldId: string, edge: Pool['edge'] = '') {
+    const f = this.doc.fields.find((x) => x.id === fieldId), d = readDice(a.fields[fieldId]);
+    if (!f || !d) { this.say(`“${a.fields[fieldId] ?? ''}” is not Action Dice. Try 2/3d6.`); return; }
+    if (!d.ready) { this.say(`${a.name} has no ${f.label} dice ready.`); return; }
+    const r = this.rollPool({ dice: [d.sides], bonus: 0, mode: 'each', edge }, `${a.name}, ${f.label}`), id = this.doc.id;
+    if (r.bands[0] === 'success') return;
+    await this.dry();
+    if (this.doc.id === id) this.say(`${a.name} rolled ${r.title}, a ${r.bands[0]!.toUpperCase()}.`, { label: 'Lose the die', run: () => this.edit((c) => { const x = c.actors.find((y) => y.id === a.id); if (x) x.fields[fieldId] = bumped(f, x.fields[fieldId] ?? '', -1); }) });
+  }
+  /** Every Action Die on somebody's sheet is ready again. */
+  readyAll(id: string) {
+    this.edit((c) => { const a = c.actors.find((x) => x.id === id); if (!a) return; for (const f of c.fields) { const d = f.type === 'dice' && readDice(a.fields[f.id]); if (d) a.fields[f.id] = diceText({ ...d, ready: d.all }); } });
+  }
+  /** Resolves when nothing is in the air. */
+  dry(): Promise<void> { return this.throwing ? new Promise((ok) => { this.#landed.push(ok); }) : Promise.resolve(); }
   /** Rolls a table and gives its text once any dice have landed. */
   async rollOn(tableId: string): Promise<string> {
     const t = this.doc.tables.find((x) => x.id === tableId);

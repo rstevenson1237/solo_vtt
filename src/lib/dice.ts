@@ -3,7 +3,9 @@ import { Random } from 'display-engine/core';
 import type { Table } from './content';
 
 export const SIDES = [4, 6, 8, 10, 12, 20, 100];
-export interface Pool { dice: number[]; bonus: number; mode: 'sum' | 'each'; edge: '' | 'adv' | 'dis' }
+export interface Pool { dice: number[]; bonus: number; mode: 'sum' | 'each'; edge: '' | 'adv' | 'dis';
+  /** Every die up to a d12 is read by the bands, not only a d6. */
+  banded?: boolean }
 export interface Die { sides: number; value: number; dropped: boolean }
 export interface Result { pool: Pool; dice: Die[]; total: number; title: string; text: string; bands: string[] }
 /** One roller's share of a throw. `tag` is the letter beside the dice, so telling them apart never needs the colour. */
@@ -22,7 +24,7 @@ export function poolText(p: Pool): string {
   const dice = [...by].map(([s, n]) => `${n > 1 ? n : ''}d${s}`).join(' + ');
   return dice + signed(p.bonus) + (p.mode === 'each' && p.dice.length > 1 ? ', each' : '') + (p.edge === 'adv' ? ', best of two' : p.edge === 'dis' ? ', worst of two' : '');
 }
-/** The OSR d6: 4 or more succeeds, 2 or 3 comes at a cost, 1 fails. Shown for d6s read one by one. */
+/** 4 or more succeeds, 2 or 3 comes at a cost, 1 fails. Shown for d6s read one by one, and for any Action Die. */
 const band = (v: number) => (v >= 4 ? 'success' : v >= 2 ? 'complication' : 'failure');
 
 export function roll(pool: Pool, seed = newSeed()): Result {
@@ -42,7 +44,7 @@ export function roll(pool: Pool, seed = newSeed()): Result {
   const total = kept.reduce((s, v) => s + v, pool.bonus);
   const each = pool.mode === 'each' && kept.length > 1;
   const title = each ? kept.map((v) => v + pool.bonus).join(', ') : String(total);
-  const bands = pool.mode === 'each' ? pool.dice.map((s, i) => (s === 6 ? band(kept[i]!) : '')) : [];
+  const bands = pool.mode === 'each' ? pool.dice.map((s, i) => (s === 6 || (pool.banded && s <= 12) ? band(kept[i]!) : '')) : [];
   return { pool, dice, total, title, text: poolText(pool), bands };
 }
 

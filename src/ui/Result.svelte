@@ -35,7 +35,7 @@
     })();
     return () => { stale = true; clearTimeout(hide); };
   });
-  const names = { success: 'Success', complication: 'At a cost', failure: 'Failure' } as Record<string, string>;
+  const names = $derived((app.action ? { success: 'SUCCESS', complication: 'COMPLICATION', failure: 'FAILURE' } : { success: 'Success', complication: 'At a cost', failure: 'Failure' }) as Record<string, string>);
 </script>
 
 {#snippet faces(r: Part)}{#each r.dice as d}<span class="face num" class:dropped={d.dropped}>{d.value}<small>d{d.sides}</small></span>{/each}{#if r.pool.bonus}<span class="num">{r.pool.bonus > 0 ? '+' : '−'} {Math.abs(r.pool.bonus)}</span>{/if}{/snippet}

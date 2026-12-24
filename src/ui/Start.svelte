@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { RULES } from '../lib/content';
   import { app, type Summary } from '../lib/store.svelte';
   import { newCampaign, newMap } from '../lib/model';
   import { sampleCampaign } from '../lib/sample';
@@ -9,7 +10,7 @@
   const load = async () => { saved = await app.library(); };
   void load();
   const ago = (t: number) => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
-  const begin = (kind: 'square' | 'hex') => { app.begin(newCampaign('Untitled campaign', newMap(kind, kind === 'hex' ? 'The wilds' : 'Level 1'))); if (kind === 'square') app.tool = 'room'; else app.tool = 'terrain'; };
+  const begin = (kind: 'square' | 'hex') => { app.begin(newCampaign('Untitled campaign', newMap(kind, kind === 'hex' ? 'The wilds' : 'Level 1'), app.set.rules)); if (kind === 'square') app.tool = 'room'; else app.tool = 'terrain'; };
 </script>
 <Dialog title={saved.length ? 'Your campaigns' : 'Draw a dungeon, then play it'} wide locked={!app.open} close={() => (app.dialog = '')}>
   {#if saved.length}
@@ -20,6 +21,7 @@
     </li>{/each}</ul>
     <h3>Start another</h3>
   {/if}
+  <div class="row wrap rules"><span id="rules-label">Rules</span><div class="seg" role="group" aria-labelledby="rules-label">{#each RULES as r}<button aria-pressed={app.set.rules === r.id} title={r.hint} onclick={() => (app.set.rules = r.id)}>{r.label}</button>{/each}</div><span class="small dim grow">{RULES.find((r) => r.id === app.set.rules)?.hint}</span></div>
   <div class="ways">
     <button onclick={() => begin('square')} data-testid="start-dungeon"><Icon name="room" size={30} /><strong>Blank dungeon</strong><span class="dim">Graph paper and a pencil. Draw rooms as you find them.</span></button>
     <button onclick={() => { app.dialog = 'generate'; app.genNew = true; }} data-testid="start-generate"><Icon name="wand" size={30} /><strong>Make one for me</strong><span class="dim">A random dungeon, hidden until you explore it.</span></button>
@@ -31,6 +33,7 @@
 </Dialog>
 <style>
   .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .ways button { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 1px; align-items: center; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); } .ways button :global(svg) { grid-row: span 2; color: var(--accent); } .ways button:hover { border-color: var(--accent); } .ways strong { font-size: 1.08rem; font-weight: 600; align-self: end; } .ways span { line-height: 1.3; align-self: start; }
+  .rules { margin-bottom: 10px; } .rules .grow { min-width: 180px; }
   .saved { list-style: none; display: grid; max-height: 40vh; overflow: auto; } .saved li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); } .open { justify-content: start; flex: 1; min-width: 0; display: grid; justify-items: start; padding: 8px; height: auto; font-weight: 400; } .open strong { font-weight: 600; max-width: 100%; } .open span { white-space: normal; text-align: left; } .foot p { min-width: 200px; }
   @media (max-width: 620px) { .ways { grid-template-columns: 1fr; } }
 </style>

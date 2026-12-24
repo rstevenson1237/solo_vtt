@@ -6,6 +6,8 @@ import sitesKdl from '../../content/sites.kdl';
 import terrainKdl from '../../content/terrain.kdl';
 import looksKdl from '../../content/looks.kdl';
 import tablesKdl from '../../content/tables.kdl';
+import rulesKdl from '../../content/rules.kdl';
+import type { Field } from './model';
 import { SYMBOLS as DUNGEON_ART } from 'artgen-mapgen/dungeon/symbols.js';
 import { SYMBOLS as MAP_ART } from 'artgen-mapgen/map/symbols.js';
 
@@ -53,4 +55,10 @@ export const LOOKS: Look[] = looksKdl.map((l) => ({
 export interface Table { id: string; name: string; rows: { text: string; weight: number }[] }
 export const STARTER_TABLES: Table[] = tablesKdl.map((t, i) => ({
   id: `starter-${i}`, name: t.args[0], rows: t.children.map((r) => ({ text: r.args[0], weight: r.props.weight ?? 1 })),
+}));
+
+export interface Ruleset { id: string; label: string; hint: string; fields: Field[] }
+export const RULES: Ruleset[] = rulesKdl.map((r) => ({
+  id: r.args[0], label: r.props.label, hint: r.props.hint,
+  fields: r.children.map((f): Field => ({ id: f.args[0], label: f.props.label, type: f.props.type, start: f.props.start, ...(f.props.on ? { on: f.props.on } : {}) })),
 }));
