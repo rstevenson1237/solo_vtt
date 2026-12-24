@@ -110,7 +110,7 @@ test('unfound rooms cannot be picked through the paper', async ({ page }) => {
   for (const [x, y] of [[250, 650], [700, 700], [900, 600], [880, 200], [300, 200]]) { await page.mouse.click(x!, y!); await expect(page.getByTestId('options')).toHaveCount(0); }
 });
 test('one double-click rolls one die', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/?scene=blank'); await page.getByTestId('d20').dblclick(); await expect(page.getByTestId('result')).toContainText('d20'); await expect(page.getByTestId('result')).not.toContainText('2d20');
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/?scene=blank'); await page.getByTestId('d20').dblclick(); await expect(page.getByTestId('result')).toContainText('d20'); await expect(page.locator('[data-testid=result] .face')).toHaveCount(1);
 });
 test('pinching a hex map paints nothing', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true, baseURL: 'http://localhost:4174' }); await page.goto('/'); await page.getByTestId('start-hex').tap();
