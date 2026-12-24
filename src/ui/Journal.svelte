@@ -4,7 +4,7 @@
   import { download, fileName, journalText } from '../lib/files';
   import Icon from './Icon.svelte';
   let only = $state(false), limit = $state(200), list: HTMLDivElement;
-  const all = $derived(app.doc.log.filter((e) => !only || e.type === 'note')), shown = $derived(all.slice(-limit));
+  const all = $derived(app.doc.log.filter((e) => (!only || e.type === 'note') && !app.hushed(e))), shown = $derived(all.slice(-limit));
   const ICON = { note: 'pen', roll: 'dice', table: 'table', time: 'clock', fight: 'swords' } as const;
   $effect(() => { void app.doc.log.length; void only; if (list) list.scrollTop = list.scrollHeight; });
   function send(e?: Event) {

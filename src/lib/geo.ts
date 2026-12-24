@@ -62,11 +62,13 @@ export function roughen(ring: Pt[], step = 0.4, amount = 0.13): Pt[] {
 }
 
 // ---- the floor ----
-let cacheKey: Shape[] = [], cacheRings: Pt[][] = [];
+/** The last few floors worked out: the one drawn, and the one walked on where a picture is the ground. */
+let cache: { shapes: Shape[]; rings: Pt[][] }[] = [];
 /** Every floor shape joined in drawing order, with cuts taken out. Rings wind so an even-odd fill is right. */
 export function floorOf(items: Item[]): Pt[][] {
   const shapes = items.filter((i): i is Shape => i.t === 'shape');
-  if (shapes.length === cacheKey.length && shapes.every((s, i) => s === cacheKey[i])) return cacheRings;
+  const had = cache.find((c) => shapes.length === c.shapes.length && shapes.every((s, i) => s === c.shapes[i]));
+  if (had) return had.rings;
   let paths: Path[] = [];
   // Neighbours of the same sort are done in one pass: order only matters between floor and cut.
   for (let i = 0; i < shapes.length;) {
@@ -83,8 +85,18 @@ export function floorOf(items: Item[]): Pt[][] {
   }
   // Specks left where brush strokes just miss each other are neither room nor rock.
   paths = paths.filter((p) => Math.abs(ClipperLib.Clipper.Area(p)) > 0.2 * S * S);
-  cacheKey = shapes; cacheRings = paths.map(fromPath);
-  return cacheRings;
+  const rings = paths.map(fromPath);
+  cache = [{ shapes, rings }, ...cache].slice(0, 4);
+  return rings;
+}
+let grounds = new WeakMap<object, Shape>();
+/** The floor people stand on: what is drawn, and the whole of an imported picture less any rock dug out of it. */
+export function groundOf(map: GameMap): Pt[][] {
+  const im = map.image;
+  if (!im?.ground || map.kind === 'hex') return floorOf(map.items);
+  let under = grounds.get(im);
+  if (!under) grounds.set(im, (under = { id: 'ground', t: 'shape', form: 'rect', pts: rect([im.x, im.y], [im.x + im.w, im.y + im.h]) }));
+  return floorOf([under, ...map.items]);
 }
 export function inRing(ring: Pt[], x: number, y: number): boolean {
   let inside = false;
@@ -122,8 +134,8 @@ const cross = (a: Seg, b: Seg): Pt | null => {
  * The angle is the wall's own direction, in degrees. `ok` is false where there is nothing to hang a door on.
  */
 export function doorSpot(map: GameMap, x: number, y: number): { x: number; y: number; a: number; ok: boolean } {
-  const rings = floorOf(map.items);
-  const segs = [...rings.flatMap((r) => ringSegs(r)), ...map.items.filter((i): i is Wall => i.t === 'wall').flatMap((w) => ringSegs(w.pts, false))];
+  const rings = groundOf(map);
+  const segs = outlineSegs(map);
   let slant: { d: number; x: number; y: number; a: number } | null = null;
   for (const s of segs) {
     if (Math.abs(s[0] - s[2]) < 0.01 || Math.abs(s[1] - s[3]) < 0.01) continue;
@@ -177,15 +189,23 @@ export const doorSeg = (d: Door): Seg => {
 export const crosses = (a: Seg, b: Seg) => cross(a, b) !== null;
 /** How close a door's middle comes to a step. */
 export const near = (door: Seg, step: Seg) => nearestOnSeg(step, (door[0] + door[2]) / 2, (door[1] + door[3]) / 2).d;
-export const outlineSegs = (map: GameMap): Seg[] => [...floorOf(map.items).flatMap((r) => ringSegs(r)), ...map.items.filter((i): i is Wall => i.t === 'wall').flatMap((w) => ringSegs(w.pts, false))];
+let segCache: { items: Item[]; image: GameMap['image']; segs: Seg[] } | null = null;
+/** Every line that stops people: the edges of floor and the walls. Rooms drawn on a picture keep their walls too. */
+export function outlineSegs(map: GameMap): Seg[] {
+  if (segCache?.items === map.items && segCache.image === map.image) return segCache.segs;
+  const ground = groundOf(map), drawn = floorOf(map.items);
+  const segs = [...new Set([...ground, ...drawn])].flatMap((r) => ringSegs(r)).concat(map.items.filter((i): i is Wall => i.t === 'wall').flatMap((w) => ringSegs(w.pts, false)));
+  segCache = { items: map.items, image: map.image, segs };
+  return segs;
+}
 export const letsSight = (d: Door) => doorKind(d.kind).sight === 'always' || !!d.open;
 /** The cells seen from the middle of a cell, out to `radius` cells: floor edges, walls and shut doors stop sight. */
 export function seenFrom(map: GameMap, from: Pt, radius: number): string[] {
-  const rings = floorOf(map.items), ox = Math.floor(from[0]) + 0.5, oy = Math.floor(from[1]) + 0.5;
+  const rings = groundOf(map), ox = Math.floor(from[0]) + 0.5, oy = Math.floor(from[1]) + 0.5;
   const doors = map.items.filter((i): i is Door => i.t === 'door');
   const open = doors.filter(letsSight), shut = doors.filter((d) => !letsSight(d)).map(doorSeg);
   const near = (s: Seg) => nearestOnSeg(s, ox, oy).d <= radius + 1;
-  const walls = [...rings.flatMap((r) => ringSegs(r)), ...map.items.filter((i): i is Wall => i.t === 'wall').flatMap((w) => ringSegs(w.pts, false))].filter(near);
+  const walls = outlineSegs(map).filter(near);
   const gap = (p: Pt) => open.some((d) => nearestOnSeg(doorSeg(d), p[0], p[1]).d < 0.12);
   const clear = (tx: number, ty: number) => {
     const ray: Seg = [ox, oy, tx, ty];

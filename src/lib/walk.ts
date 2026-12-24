@@ -1,5 +1,5 @@
 // Where a token can stand and step. Arrow keys obey the walls; dragging never has to.
-import { crosses, doorSeg, floorOf, hexAt, hexCentre, inFloor, near, outlineSegs } from './geo';
+import { crosses, doorSeg, groundOf, hexAt, hexCentre, inFloor, near, outlineSegs } from './geo';
 import { doorKind } from './content';
 import type { Door, GameMap, Pt } from './model';
 
@@ -8,7 +8,7 @@ const cellOf = (p: Pt): Pt => [Math.floor(p[0]) + 0.5, Math.floor(p[1]) + 0.5];
 
 /** What stands between two neighbouring cells: nothing, a shut door, or a wall. */
 export function stepTo(map: GameMap, a: Pt, b: Pt): 'free' | 'wall' | Door {
-  const rings = floorOf(map.items);
+  const rings = groundOf(map);
   // Off the drawn floor, as on a traced picture, there is nothing to bump into.
   if (map.kind === 'hex' || !inFloor(rings, a[0], a[1])) return 'free';
   const step = [...cellOf(a), ...cellOf(b)] as [number, number, number, number], doors = map.items.filter((i): i is Door => i.t === 'door');
@@ -24,7 +24,7 @@ export function standing(map: GameMap, from: Pt, count: number, taken: Pt[], opt
     const c = hexCentre(...hexAt(from[0], from[1]));
     return Array.from({ length: count }, (_, i): Pt => (count === 1 ? c : [c[0] + 0.44 * Math.cos((i * 2 * Math.PI) / count - Math.PI / 2), c[1] + 0.44 * Math.sin((i * 2 * Math.PI) / count - Math.PI / 2)]));
   }
-  const rings = floorOf(map.items), anyFloor = inFloor(rings, from[0], from[1]);
+  const rings = groundOf(map), anyFloor = inFloor(rings, from[0], from[1]);
   const seen = new Set<string>(), queue: { p: Pt; n: number }[] = [{ p: cellOf(from), n: 0 }], good: Pt[] = [], spare: Pt[] = [];
   seen.add(String(queue[0]!.p));
   for (let i = 0; i < queue.length && i < 1500 && good.length < count; i++) {
@@ -45,7 +45,7 @@ export function standing(map: GameMap, from: Pt, count: number, taken: Pt[], opt
 /** The floor cell nearest to a point, explored if the map hides the rest. */
 export function nearestFloor(map: GameMap, to: Pt): Pt {
   if (map.kind === 'hex') return to;
-  const rings = floorOf(map.items);
+  const rings = groundOf(map);
   if (!rings.length) return cellOf(to);
   let best: Pt = cellOf(to), d = Infinity;
   const look = (p: Pt) => { const n = Math.hypot(p[0] - to[0], p[1] - to[1]); if (n < d && inFloor(rings, p[0], p[1])) { d = n; best = p; } };

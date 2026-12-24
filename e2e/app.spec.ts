@@ -118,3 +118,42 @@ test('pinching a hex map paints nothing', async ({ browser }) => {
   await send('touchStart', [[150, 300]]); await send('touchStart', [[150, 300], [250, 400]]); for (let i = 1; i < 6; i++) await send('touchMove', [[150 - i * 8, 300 - i * 8], [250 + i * 8, 400 + i * 8]]); await send('touchEnd', []);
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
 });
+
+const TILE = async (page: Page, w: number, h: number) => (await page.evaluate(([w, h]) => { const c = document.createElement('canvas'); c.width = w!; c.height = h!; const x = c.getContext('2d')!; x.fillStyle = '#3a7d44'; x.fillRect(0, 0, w!, h!); return c.toDataURL('image/png').split(',')[1]!; }, [w, h]));
+test('both sides throw together, and the panel keeps quiet until the dice land', async ({ page }) => {
+  await page.goto('/?scene=play'); await page.getByRole('tab', { name: 'Party' }).click(); await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: 'Start a fight' }).click(); await page.getByRole('button', { name: /By side/ }).click();
+  await expect(page.getByTestId('dice3d')).toHaveCSS('opacity', '1');
+  await expect(page.getByText(/^Rolled: party/)).toHaveCount(0);
+  await expect(page.getByTestId('result')).toContainText(/Party\s*\d\s*Foes\s*\d/, { timeout: 20_000 });
+  await expect(page.getByTestId('dice3d').locator('+ div')).toHaveText('PartyFoes');
+  await expect(page.getByText(/Rolled: party \d, foes \d/)).toBeVisible({ timeout: 20_000 });
+});
+test('one by one, everybody\'s dice are named and in order', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/?scene=play'); await page.getByRole('tab', { name: 'Party' }).click();
+  await page.getByRole('button', { name: 'Start a fight' }).click(); await page.getByRole('button', { name: /One by one/ }).click();
+  const got = page.getByTestId('result').locator('li'); await expect(got).toHaveCount(6);
+  const n = (await got.locator('b').allTextContents()).map(Number); expect(n).toEqual([...n].sort((a, b) => b - a));
+});
+test('a Universal VTT map comes in with its walls, and can be walked', async ({ page }) => {
+  await page.goto('/'); await page.getByTestId('start-dungeon').click();
+  const p = (x: number, y: number) => ({ x, y }), image = await TILE(page, 400, 240);
+  const file = { format: 0.3, resolution: { map_origin: p(0, 0), map_size: p(10, 6), pixels_per_grid: 40 }, line_of_sight: [[p(5, 0), p(5, 2)], [p(5, 3), p(5, 6)]], portals: [{ position: p(5, 2.5), bounds: [p(5, 2), p(5, 3)], closed: true }], lights: [], image };
+  await page.getByTestId('map-file').setInputFiles({ name: 'Old_Crypt.dd2vtt', mimeType: 'application/octet-stream', buffer: Buffer.from(JSON.stringify(file)) });
+  await expect(page.getByTestId('toast')).toContainText('Old Crypt is in, with 2 walls and 1 door.'); await expect(page.getByRole('button', { name: 'Maps' })).toContainText('Old Crypt');
+  await expect.poll(() => page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('.host canvas')!, d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 40) if (d[i] === 58 && d[i + 1] === 125) n++; return n; })).toBeGreaterThan(500);
+  await saved(page); await page.reload(); await expect(page.getByRole('button', { name: 'Maps' })).toContainText('Old Crypt');
+  await page.getByTestId('map-file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}') }); await expect(page.getByTestId('toast')).toContainText('not a Universal VTT map');
+});
+test('one goblin\'s picture can go to all of them, and to the next', async ({ page }) => {
+  await page.goto('/?scene=play'); await page.getByRole('tab', { name: 'Party' }).click(); await page.getByRole('button', { name: /Goblin 2/ }).first().click();
+  await page.getByRole('button', { name: 'Picture…' }).click(); await page.getByTestId('token-file').setInputFiles({ name: 'g.png', mimeType: 'image/png', buffer: Buffer.from(await TILE(page, 60, 90), 'base64') });
+  await page.getByRole('button', { name: 'Use it for all 3' }).click(); await expect(page.locator('.disc img')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Add', exact: true }).click(); await expect(page.locator('.disc img')).toHaveCount(4);
+});
+test('print to scale makes a PDF of true-size pages', async ({ page }) => {
+  await page.goto('/?scene=draw'); await page.getByRole('button', { name: 'Save or print the map' }).click(); await page.getByRole('button', { name: 'Print to scale' }).click();
+  await page.getByLabel(/^Paper/).selectOption('letter'); const said = await page.getByTestId('sheets').textContent(), n = parseInt(said!, 10); expect(n).toBeGreaterThan(1);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save PDF to print' }).click()]);
+  const pdf = (await import('fs')).readFileSync(await file.path()).toString('latin1'); expect(pdf.slice(0, 5)).toBe('%PDF-'); expect(pdf.match(/\/MediaBox \[0 0 (612\.000 792|792\.000 612)\.000\]/g)).toHaveLength(n);
+});

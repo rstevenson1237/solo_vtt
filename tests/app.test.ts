@@ -50,6 +50,11 @@ describe('damaged and hostile backups', () => {
 
 describe('campaigns', () => {
   test('a backup comes back whole', () => { const c = sampleCampaign(); expect(readBackup(JSON.stringify(c))).toEqual(JSON.parse(JSON.stringify(c))); });
+  test('token pictures and picture floors come back, but only pictures held in the file', () => {
+    const c = sampleCampaign(); c.actors[0]!.pic = 'data:image/png;base64,iVBORw0KGgo='; c.maps[0]!.image = { src: 'data:image/png;base64,iVBORw0KGgo=', x: 0, y: 0, w: 5, h: 5, opacity: 1, locked: true, ground: true, lines: true };
+    expect(readBackup(JSON.stringify(c))).toEqual(JSON.parse(JSON.stringify(c)));
+    for (const bad of ['https://example.com/a.png', 'data:image/svg+xml;base64,AAAA', 'data:image/png;base64,AA");background:url(x']) { c.actors[0]!.pic = bad; expect(readBackup(JSON.stringify(c)).actors[0]!.pic).toBeUndefined(); }
+  });
   test('a wrong or newer file is refused in plain words', () => {
     for (const s of ['', '{}', 'not json', '{"format":"solo-vtt","maps":[]}']) expect(() => readBackup(s)).toThrow('not a Solo VTT backup');
     expect(() => readBackup(JSON.stringify({ ...newCampaign('x', newMap('square', 'y')), version: 99 }))).toThrow('newer version');

@@ -10,9 +10,9 @@ app "solo-vtt" users=1 storage="indexeddb" server=#false {
 layout "desktop" min-width=1000 {
     region "top" edge="top" height=48 {
         item "campaign-menu" holds="rename, new or open, backup, open backup, look, dice, help"
-        item "map-menu"      holds="every map, add square or hex, generate, picture under the map, rename, delete"
+        item "map-menu"      holds="every map, add square or hex, generate, bring in a Universal VTT map, picture under the map, rename, delete"
         item "status"        shows="Saved in this browser | Saving | Not saved"
-        item "undo"; item "redo"; item "find" key="Ctrl K"; item "picture"; item "notebook" key="N"
+        item "undo"; item "redo"; item "find" key="Ctrl K"; item "save or print" holds="PNG | PDF to scale, with a sketch of where the sheets are cut"; item "notebook" key="N"
     }
     region "dock" edge="left" { from "content/tools.kdl"; varies-by "map kind" }
     region "options" edge="top-center" {
@@ -25,7 +25,7 @@ layout "desktop" min-width=1000 {
         item "dice" sides="4 6 8 10 12 20 100" click="add to the pool" double-click="roll at once"
         item "roll"
         item "pool" when="dice are gathered" holds="bonus, best or worst of two, total or each die, clear"
-        item "result" when="just rolled" for="7s"
+        item "result" when="the dice have landed" for="7s" over="the notebook too, where that covers the map"
         item "timers" show=2
         item "clock" holds="turn, hour, watch, day, timers"
         item "pass" square="1 turn, 10 minutes" hex="1 watch, 4 hours" key="."
@@ -56,6 +56,17 @@ party {
     newcomers "stand on floor that has been found; foes a few steps off"
     down "when the first counter reaches nothing"
 }
+rolls {
+    rule "one roller"  "Every die the app rolls is thrown on the map: initiative, checks, foes' hit points, tables that fit a die, dice inside a table's rows."
+    rule "together"    "Everybody who rolls at the same moment throws at once, each in their own colour with their letters beside the dice."
+    rule "ties"        "Sides that tie throw again, and the tie is shown."
+    rule "no spoilers" "The panel, the turn marker and the journal wait until the dice lie still. The result is saved before that."
+}
+imported "Universal VTT" {
+    picture "is the floor"; line-of-sight "walls, drawn only while drawing walls"; portals "doors"; lights "left out"
+}
+paper { cuts "on grid lines"; foot "sheet name and a ruler"; blank "sheets left out" }
+tokens { picture "in the ring of the token's colour, letters in the corner"; offers "the same picture for the rest of its kind" }
 checks { chance "so many in six"; hit "offers its table"; miss "goes in the journal" }
 explore {
     unseen "plain paper"; blocks "walls, shut doors"; through "windows, portcullises, arches, open doors"
@@ -73,5 +84,6 @@ from "osr-vtt" {
     added "sight that follows the party, clock and timers, generator, find, backups"
     cut "edit and view lock" why="undo does the job for one person"
     cut "rooms, accounts, invites, roles, presence, pings, cursors, handouts" why="there is nobody else"
-    later "import of Universal VTT files, printing to scale, token pictures"
+    added "Universal VTT maps, printing to scale, token pictures"
+    later "drawing by keyboard alone"
 }

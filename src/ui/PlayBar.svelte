@@ -1,52 +1,22 @@
 <script lang="ts">
   // Dice and time, always in reach. Rolling options appear only once there are dice to roll.
-  import { untrack } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { emptyPool, SIDES } from '../lib/dice';
   import { TURN, uid, WATCH, DAY } from '../lib/model';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
-  import type { Result } from '../lib/dice';
+  import { warmDice } from '../lib/dicebox';
   const pool = $derived(app.pool), hex = $derived(app.map.kind === 'hex');
   const step = $derived(hex ? WATCH : TURN), unit = $derived(hex ? 'watch' : 'turn');
   const SHAPE: Record<number, string> = { 4: '12,3 22,20 2,20', 6: '4,4 20,4 20,20 4,20', 8: '12,2 21,12 12,22 3,12', 10: '12,2 21,10 21,14 12,22 3,14 3,10', 12: '12,2 21.500,9 18,20 6,20 2.500,9', 20: '12,2 20.700,7 20.700,17 12,22 3.300,17 3.300,7', 100: '12,2 21,10 21,14 12,22 3,14 3,10' };
   const groups = $derived([...new Set(pool.dice)].sort((a, b) => a - b).map((s) => ({ s, n: pool.dice.filter((d) => d === s).length })));
-  let shown = $state(false), hide = 0, throwing = $state(false);
-  let box: { throwDice(r: Result, colour: string, ink: string): Promise<void> } | null = null;
-
-  const getBox = async () => (box ??= await (await import('../lib/dice3d')).diceBox());
-  const add = (s: number) => { if (app.set.dice3d && !box) void getBox().catch(() => {}); if (pool.dice.length < 20) app.pool = { ...pool, dice: [...pool.dice, s] }; };
+  const add = (s: number) => { if (app.set.dice3d) warmDice(); if (pool.dice.length < 20) app.pool = { ...pool, dice: [...pool.dice, s] }; };
   const drop = (s: number) => { const i = pool.dice.lastIndexOf(s); app.pool = { ...pool, dice: pool.dice.filter((_, n) => n !== i) }; };
   export function rollNow() { if (!pool.dice.length) return; const p = pool; app.pool = emptyPool(); app.rollPool(p); }
-  $effect(() => {
-    const at = app.resultAt, r = app.result;
-    if (!at || !r) return;
-    clearTimeout(hide); shown = false;
-    const show = () => { throwing = false; shown = true; hide = window.setTimeout(() => (shown = false), 7000); };
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!untrack(() => app.set.dice3d) || still || r.dice.some((d) => !SIDES.includes(d.sides))) { show(); return; }
-    throwing = true;
-    // The 3D box starts loading with the first die picked. If it is slow or cannot run, the result simply shows.
-    void (async () => {
-      try { const b = await Promise.race([getBox(), new Promise<null>((f) => setTimeout(f, 1500, null))]); await b?.throwDice(r, app.look.ui.accent!, app.look.ui['accent-text']!); } catch { /* no 3D here */ }
-      if (app.resultAt === at) show();
-    })();
-  });
   const timer = (id: string, f: (t: any) => void) => app.edit((d) => f(d.timers.find((t) => t.id === id)), `timer-${id}`);
 </script>
 
 <div class="play float" role="toolbar" aria-label="Dice and time">
-  {#if shown && app.result}{@const r = app.result}
-    <div class="result float pop" role="status" data-testid="result">
-      <strong class="num">{r.title}</strong>
-      <div class="grow"><span class="small dim">{r.text}</span>
-        <div class="row faces">{#each r.dice as d}<span class="face num" class:dropped={d.dropped}>{d.value}<small>d{d.sides}</small></span>{/each}{#if r.pool.bonus}<span class="num">{r.pool.bonus > 0 ? '+' : '−'} {Math.abs(r.pool.bonus)}</span>{/if}</div>
-        {#if r.bands.some(Boolean)}<div class="row wrap">{#each r.bands.filter(Boolean) as b}<span class="band {b}">{b === 'success' ? 'Success' : b === 'complication' ? 'At a cost' : 'Failure'}</span>{/each}</div>{/if}
-      </div>
-      <button class="icon tight" aria-label="Close result" onclick={() => (shown = false)}><Icon name="x" size={16} /></button>
-    </div>
-  {/if}
-
   {#if pool.dice.length}
     <div class="pool float pop">
       {#each groups as g}<button class="btn die" title="Take one away" aria-label="{g.n} d{g.s}, take one away" onclick={() => drop(g.s)}>{g.n}d{g.s === 100 ? '%' : g.s}<Icon name="x" size={13} /></button>{/each}
@@ -59,7 +29,7 @@
 
   <div class="dice">
     {#each SIDES as s}<button class="d" title="Add a d{s === 100 ? '%' : s}. Double-click to roll it at once." aria-label="Add d{s}" data-testid="d{s}" onclick={() => add(s)} ondblclick={() => { drop(s); rollNow(); }}><svg viewBox="0 0 24 24" width="33" height="33" aria-hidden="true"><polygon points={SHAPE[s]} /><text x="12" y={s === 4 ? 17.500 : 15.500}>{s === 100 ? '%' : s}</text></svg></button>{/each}
-    <button class="btn main roll" disabled={!pool.dice.length || throwing} onclick={rollNow} data-testid="roll">Roll</button>
+    <button class="btn main roll" disabled={!pool.dice.length || app.throwing} onclick={rollNow} data-testid="roll">Roll</button>
   </div>
   <span class="sep"></span>
   <div class="time">
@@ -97,13 +67,9 @@
   .d text { font: 600 8.500px Jost, sans-serif; text-anchor: middle; fill: var(--text); }
   .roll { margin-left: 6px; }
   .timer { font-weight: 400; padding: 0 7px; max-width: 9.5rem; min-width: 0; } .timer b { font-weight: 700; } .timer.low { color: var(--accent); }
-  .pool, .result { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); }
+  .pool { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); }
   .pool { display: flex; gap: 6px; padding: 6px; align-items: center; width: max-content; max-width: calc(100vw - 16px); }
   .die { padding: 0 8px; gap: 3px; }
-  .result { display: flex; gap: 14px; align-items: center; padding: 10px 8px 10px 16px; min-width: 250px; max-width: min(480px, calc(100vw - 16px)); z-index: 3; }
-  .result > strong { font-size: 2.6rem; line-height: 1; font-weight: 600; max-width: 11rem; overflow-wrap: anywhere; } .faces { flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-  .face { border: 1px solid var(--line); background: var(--inset); border-radius: 4px; padding: 0 6px; font-weight: 600; } .face small { font-weight: 400; color: var(--dim); margin-left: 3px; } .dropped { opacity: .5; text-decoration: line-through; }
-  .band { font-size: .85rem; font-weight: 600; margin-top: 4px; padding: 0 7px; border-radius: 4px; } .success { background: #bfe8cc; color: #174f2b; } .complication { background: #f0dfa8; color: #574205; } .failure { background: #f2b9bd; color: #6f1d25; }
   .card { border: 1px solid var(--line); border-radius: var(--r); padding: 8px; display: grid; gap: 6px; } .n { width: 64px; }
   @container (max-width: 790px) { .pool { flex-wrap: wrap; justify-content: center; max-width: calc(100cqw + 20px); gap: 4px; } .pool .seg button { padding-inline: 6px; } .play { flex-wrap: wrap; justify-content: center; row-gap: 0; } .play > .sep { display: none; } }
   .short { display: none; } @media (max-width: 1180px) { .timer .cut { display: none; } .short { display: inline; } }

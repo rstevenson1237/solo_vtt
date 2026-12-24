@@ -6,6 +6,8 @@ import { newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type F
 const num = (v: unknown, or = 0, lo = -1e5, hi = 1e5) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or);
 const str = (v: unknown, or = '', most = 20_000) => (typeof v === 'string' ? v.slice(0, most) : typeof v === 'number' ? String(v) : or);
 const list = (v: unknown, most = 20_000): any[] => (Array.isArray(v) ? v.slice(0, most).filter((x) => x && typeof x === 'object') : []);
+/** Only a plain picture held in the file itself. Nothing here can reach the network or break out of a style. */
+const PORTRAIT = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 const colour = (v: unknown, or: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : or);
 /** Hands out each id once; a missing or repeated one is replaced. */
 const ids = () => { const used = new Set<string>(); return (v: unknown) => { let id = str(v, '', 60); if (!id || used.has(id)) id = uid(); used.add(id); return id; }; };
@@ -39,7 +41,7 @@ function map(m: any, id: string): GameMap {
     scale: { per: num(m.scale?.per, base.scale.per, 0.01), unit: str(m.scale?.unit, base.scale.unit, 30) },
     fog: { on: !!m.fog?.on, radius: num(m.fog?.radius, base.fog.radius, 0, 30), seen },
     // A picture travels inside the file. A link to somewhere else is never followed.
-    ...(im && typeof im === 'object' && /^data:image\//.test(String(im.src)) ? { image: { src: String(im.src), x: num(im.x), y: num(im.y), w: num(im.w, 30, 0.1), h: num(im.h, 30, 0.1), opacity: num(im.opacity, 0.6, 0, 1), locked: !!im.locked } } : {}),
+    ...(im && typeof im === 'object' && /^data:image\//.test(String(im.src)) ? { image: { src: String(im.src), x: num(im.x), y: num(im.y), w: num(im.w, 30, 0.1), h: num(im.h, 30, 0.1), opacity: num(im.opacity, 0.6, 0, 1), locked: !!im.locked, ...(im.ground ? { ground: true } : {}), ...(im.lines ? { lines: true } : {}) } } : {}),
   };
 }
 
@@ -55,7 +57,7 @@ export function readBackup(text: string): Campaign {
   const actors = list(c.actors, 2000).map((a): Actor => ({
     id: own(a.id), name: str(a.name, 'Nobody', 200), letter: str(a.letter, '?', 3) || '?', color: colour(a.color, '#3d4a55'), side: a.side === 'foe' ? 'foe' : 'party',
     fields: Object.fromEntries(Object.entries(a.fields && typeof a.fields === 'object' ? a.fields : {}).slice(0, 200).map(([k, v]) => [k, str(v, '', 2000)])), note: str(a.note), x: num(a.x), y: num(a.y),
-    ...(has.has(a.mapId) ? { mapId: a.mapId } : {}), ...(Number.isFinite(a.init) ? { init: a.init } : {}), ...(typeof a.down === 'boolean' ? { down: a.down } : {}), ...(a.ownLetter ? { ownLetter: true } : {}),
+    ...(has.has(a.mapId) ? { mapId: a.mapId } : {}), ...(Number.isFinite(a.init) ? { init: a.init } : {}), ...(typeof a.down === 'boolean' ? { down: a.down } : {}), ...(a.ownLetter ? { ownLetter: true } : {}), ...(typeof a.pic === 'string' && a.pic.length < 2e6 && PORTRAIT.test(a.pic) ? { pic: a.pic } : {}),
   }));
   const timers = list(c.timers, 200).map((t): Timer => ({ id: own(t.id), name: str(t.name, 'Timer', 100), left: num(t.left, 0, 0), every: num(t.every, 0, 0), ...(tables.some((b) => b.id === t.table) ? { table: t.table } : {}), ...(Number.isFinite(t.chance) ? { chance: num(t.chance, 1, 1, 6) } : {}) }));
   const log = list(c.log, 100_000).map((e): Entry => ({ id: own(e.id), at: num(e.at, 0, 0, 1e14), clock: num(e.clock, 0, 0, 1e9), type: ['note', 'roll', 'table', 'time', 'fight'].includes(e.type) ? e.type : 'note', title: str(e.title), ...(e.text ? { text: str(e.text) } : {}) }));

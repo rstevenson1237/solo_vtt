@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app } from '../lib/store.svelte';
-  import { paint, drawDoor, isSeen, picture, type View } from '../lib/draw';
+  import { paint, drawDoor, isSeen, picture, wallsShow, type View } from '../lib/draw';
   import {
-    band, boxOf, dist, floorOf, inFloor, doorsAlong, doorSpot, hexAt, hexCentre, hexCorners, hexDistance, hexKey, hexesWithin, inRing, itemBox,
+    band, boxOf, dist, groundOf, inFloor, doorsAlong, doorSpot, hexAt, hexCentre, hexCorners, hexDistance, hexKey, hexesWithin, inRing, itemBox,
     lineDistance, mapBox, seenBox, moveItem, rect, roughen, round, seenFrom, type Box,
   } from '../lib/geo';
   import { stepTo } from '../lib/walk';
@@ -40,10 +40,11 @@
 
   // ---- finding what is under the pointer ----
   /** Ground the party has not found: nothing on it can be picked, or a stray click would give it away. */
+  const walls = $derived(wallsShow(map, ['wall', 'erase'].includes(app.tool)));
   const dark = (p: Pt) => map.fog.on && !app.peek && !isSeen(map, p[0], p[1]);
   function hit(p: Pt, floors = true): Item | undefined {
     if (dark(p)) return undefined;
-    const near = Math.max(0.12, (touch ? 16 : 7) / app.view.k), list = map.items.filter((i) => 'pts' in i || !dark([i.x, i.y])).reverse();
+    const near = Math.max(0.12, (touch ? 16 : 7) / app.view.k), list = map.items.filter((i) => (walls || i.t !== 'wall') && ('pts' in i || !dark([i.x, i.y]))).reverse();
     const rank = ['key', 'text', 'door', 'symbol', 'pen', 'road', 'river', 'wall'];
     for (const t of rank) {
       const found = list.find((i) => i.t === t && ('pts' in i ? lineDistance(i.pts, p[0], p[1]) < near
@@ -182,7 +183,7 @@
     if (was === 'move' || was === 'handle' || was === 'image') { app.endGroup(); if (twice && single) openItem(single); return; }
     if (was === 'marquee' && draft) {
       const b = boxOf(draft.pts); draft = null;
-      app.selected = map.items.filter((i) => { const q = itemBox(i); return q[0] >= b[0] && q[1] >= b[1] && q[2] <= b[2] && q[3] <= b[3]; }).map((i) => i.id); return;
+      app.selected = map.items.filter((i) => { if (!walls && i.t === 'wall') return false; const q = itemBox(i); return q[0] >= b[0] && q[1] >= b[1] && q[2] <= b[2] && q[3] <= b[3]; }).map((i) => i.id); return;
     }
     finish(was, w, from, moved, twice, e.altKey);
   }
@@ -350,7 +351,7 @@
   }
   /** Removes things. What stood in a room goes with it, unless there is still floor under it. */
   function take(gone: Item[]) {
-    const first = gone.map((i) => i.id), left = map.items.filter((i) => !first.includes(i.id)), rings = floorOf(left), ids = new Set(first);
+    const first = gone.map((i) => i.id), left = map.items.filter((i) => !first.includes(i.id)), rings = groundOf({ ...map, items: left }), ids = new Set(first);
     for (const i of carried(gone)) if (!ids.has(i.id) && 'x' in i && !(i.t === 'door' ? rings.some((r) => lineDistance(r, i.x, i.y, true) < 0.15) || inFloor(rings, i.x, i.y) : inFloor(rings, i.x, i.y))) ids.add(i.id);
     app.selected = app.selected.filter((id) => !ids.has(id));
     app.editMap((m) => { m.items = m.items.filter((i) => !ids.has(i.id)); });
@@ -376,15 +377,15 @@
 
   // ---- drawing ----
   const imgs = new Map<string, HTMLImageElement>();
-  const image = (src: string) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => pics++; i.src = src; imgs.set(src, i); } return i.complete && i.naturalWidth ? i : null; };
+  const image = (src: string) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => { pics++; }; i.src = src; imgs.set(src, i); } return i.complete && i.naturalWidth ? i : null; };
   const turnIds = $derived.by(() => {
-    const f = app.doc.fight; if (!f) return [];
+    const f = app.doc.fight; if (!f || app.throwing) return [];
     if (f.mode === 'side') { const s = f.turn === 0 ? f.first : f.first === 'party' ? 'foe' : 'party'; return app.here.filter((a) => a.side === s && !a.down).map((a) => a.id); }
     return f.who ? [f.who] : [];
   });
   let frame = 0;
   $effect(() => {
-    const o = { look: app.look, w: app.size.w, h: app.size.h, view: app.view, grid: app.set.grid, selected: app.selected, actorId: app.actorId, turnIds,
+    const o = { look: app.look, w: app.size.w, h: app.size.h, view: app.view, grid: app.set.grid, walls, selected: app.selected, actorId: app.actorId, turnIds,
       tokens: ghost ? app.here.map((a) => (a.id === ghost!.id ? { ...a, x: ghost!.at[0], y: ghost!.at[1] } : a)) : app.here, fog: app.peek ? 0.55 : 1, images: image, onImage: () => { pics++; } };
     const state = { map, draft, hover, alt, ghost, handles, tool: app.tool, set: { ...app.set }, pics, touching: touch };
     cancelAnimationFrame(frame);

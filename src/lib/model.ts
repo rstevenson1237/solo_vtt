@@ -22,7 +22,11 @@ export interface GameMap {
   hexes: Record<string, Hex>;
   /** What has been explored, as "x,y" cells or "q,r" hexes. Only used while `on`. */
   fog: { on: boolean; seen: Record<string, 1>; radius: number };
-  image?: { src: string; x: number; y: number; w: number; h: number; opacity: number; locked: boolean };
+  image?: { src: string; x: number; y: number; w: number; h: number; opacity: number; locked: boolean;
+    /** The picture is the floor: people see and walk across it until a wall, a shut door or dug rock stops them. */
+    ground?: boolean;
+    /** Show the walls laid over it, which otherwise only appear while walls are being drawn. */
+    lines?: boolean };
 }
 export type FieldType = 'number' | 'counter' | 'roll' | 'text';
 export interface Field { id: string; label: string; type: FieldType; start: string }
@@ -30,6 +34,8 @@ export interface Actor {
   id: string; name: string; letter: string; color: string; side: 'party' | 'foe';
   fields: Record<string, string>; note: string;
   mapId?: string; x: number; y: number; init?: number; down?: boolean;
+  /** A square portrait, as a data URL. */
+  pic?: string;
   /** The letters were typed by hand, so a new name leaves them alone. */
   ownLetter?: boolean;
 }
@@ -93,6 +99,8 @@ export function batchNames(name: string, count: number, taken: string[]): string
   for (let n = 1; out.length < count; n++) if (!taken.includes(`${name} ${n}`)) out.push(`${name} ${n}`);
   return out;
 }
+/** Goblin 3 is a Goblin. */
+export const kindOf = (name: string) => name.replace(/\s*\d+$/, '').trim().toLowerCase();
 export function nextLetter(taken: string[]): string {
   for (let i = 0; ; i++) {
     const s = i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(65 + Math.floor(i / 26) - 1, 65 + (i % 26));
