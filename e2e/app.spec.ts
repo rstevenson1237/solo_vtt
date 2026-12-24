@@ -122,12 +122,13 @@ test('pinching a hex map paints nothing', async ({ browser }) => {
 const TILE = async (page: Page, w: number, h: number) => (await page.evaluate(([w, h]) => { const c = document.createElement('canvas'); c.width = w!; c.height = h!; const x = c.getContext('2d')!; x.fillStyle = '#3a7d44'; x.fillRect(0, 0, w!, h!); return c.toDataURL('image/png').split(',')[1]!; }, [w, h]));
 test('both sides throw together, and the panel keeps quiet until the dice land', async ({ page }) => {
   await page.goto('/?scene=play'); await page.getByRole('tab', { name: 'Party' }).click(); await page.waitForTimeout(1500);
+  // Watched from inside the page: a slow machine can miss the moment between the throw and the landing.
+  await page.evaluate(() => new MutationObserver((_, o) => { if (!/Rolled: party \d/.test(document.body.innerText)) return; document.body.dataset.told = document.querySelector('[data-testid=result]') ? 'after' : 'before'; o.disconnect(); }).observe(document.body, { subtree: true, childList: true, characterData: true }));
   await page.getByRole('button', { name: 'Start a fight' }).click(); await page.getByRole('button', { name: /By side/ }).click();
   await expect(page.getByTestId('dice3d')).toHaveCSS('opacity', '1');
-  await expect(page.getByText(/^Rolled: party/)).toHaveCount(0);
   await expect(page.getByTestId('result')).toContainText(/Party\s*\d\s*Foes\s*\d/, { timeout: 20_000 });
   await expect(page.getByTestId('dice3d').locator('+ div')).toHaveText('PartyFoes');
-  await expect(page.getByText(/Rolled: party \d, foes \d/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Rolled: party \d, foes \d/)).toBeVisible({ timeout: 20_000 }); await expect(page.locator('body')).toHaveAttribute('data-told', 'after');
 });
 test('one by one, everybody\'s dice are named and in order', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/?scene=play'); await page.getByRole('tab', { name: 'Party' }).click();
@@ -190,7 +191,7 @@ test('Action Dice: a sheet has the Party page\'s dots, and a die that fails can 
 });
 test('success, complication and failure belong to Action Dice, not to D&D', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/?scene=blank');
-  const two = async () => { await page.getByTestId('d6').click(); await page.getByTestId('d6').click(); await page.getByRole('button', { name: 'Each die' }).click(); await page.getByTestId('roll').click(); };
+  const two = async () => { await page.getByTestId('d6').click(); await page.getByTestId('d6').click(); await page.getByRole('button', { name: 'Read the dice one by one' }).click(); await page.getByTestId('roll').click(); };
   await two(); await expect(page.locator('[data-testid=result] .face')).toHaveCount(2); await expect(page.locator('[data-testid=result] .band')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Party' }).click(); await page.getByRole('button', { name: 'Sheet fields…' }).click(); await page.getByRole('button', { name: 'Action Dice', exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click();
   await two(); await expect(page.locator('[data-testid=result] .band')).toHaveCount(2);
@@ -216,5 +217,5 @@ test('a region opens from its setting\'s page, keyed, and its keys lead to the r
   await toast.getByRole('button', { name: 'Bring the party in' }).click(); await page.getByRole('button', { name: /E\.1/ }).click(); await expect(page.locator('strong', { hasText: 'The smell:' })).toBeVisible();
   await page.getByRole('button', { name: 'Go', exact: true }).click(); await expect(toast).toContainText('The party goes to HA The Vault.');
   await saved(page); await page.goto('/?open=/book/E.json'); await expect(toast).toContainText('was already here, as you left it'); await maps.click(); await expect(page.locator('.list button')).toHaveCount(2); await page.keyboard.press('Escape');
-  await page.goto('/?open=https://example.com/x.json'); await expect(toast).toContainText('leads to another site'); await expect(maps).toContainText('E The Jungle');
+  await saved(page); await page.goto('/?open=https://example.com/x.json'); await expect(toast).toContainText('leads to another site'); await expect(maps).toContainText('E The Jungle');
 });
