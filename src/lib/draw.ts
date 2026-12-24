@@ -176,7 +176,7 @@ export function paint(c: Ctx, map: GameMap, o: PaintOptions) {
     c.strokeStyle = map.kind === 'hex' ? '#ffffffcc' : col.floor; c.lineWidth = i.size * .28; c.strokeText(i.text, i.x, i.y);
     c.fillStyle = col.ink; c.fillText(i.text, i.x, i.y);
   }
-  if (o.keys !== false) for (const i of by('key')) drawKey(c, i, k, sel.has(i.id) ? col.select : col.ink, map.kind === 'hex' ? '#ffffff' : col.floor);
+  if (o.keys !== false) for (const i of by('key')) drawKey(c, i, k, sel.has(i.id) ? col.select : col.ink, map.kind === 'hex' ? '#ffffff' : col.floor, map.image?.ground ? 5 : 1.7);
 
   if (map.fog.on && (o.fog ?? 1) > 0) cover(c, map, o, dpr);
   world();
@@ -201,8 +201,9 @@ export function visibleHexes(x0: number, y0: number, x1: number, y1: number): Pt
   return out;
 }
 /** Keys keep a readable size on screen when the map is far away. */
-function drawKey(c: Ctx, i: Key, k: number, ink: string, paper: string) {
-  const s = Math.min(1.7, Math.max(1, 29 / k));
+/** Keys grow as the map shrinks, by up to `most`: further on a picture, whose squares are many and small. */
+function drawKey(c: Ctx, i: Key, k: number, ink: string, paper: string, most: number) {
+  const s = Math.min(most, Math.max(1, (most > 2 ? 24 : 29) / k));
   c.save(); c.translate(i.x, i.y); c.scale(s, s); c.translate(-i.x, -i.y);
   c.textAlign = 'center'; c.textBaseline = 'middle';
   c.font = `600 .5px ${FONT}`;

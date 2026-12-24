@@ -1,5 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/store.svelte';
+  import { isWide } from '../lib/model';
+  import { openLinked } from '../lib/files';
   import { toolsFor } from '../lib/content';
   import { scene } from '../lib/scenes';
   import TopBar from './TopBar.svelte';
@@ -27,8 +29,8 @@
     s.colorScheme = l.scheme;
   });
   $effect(() => { app.keepSettings(); });
-  const asked = new URLSearchParams(location.search).get('scene');
-  if (asked) scene(asked); else void app.start();
+  const query = new URLSearchParams(location.search), asked = query.get('scene'), linked = query.get('open');
+  if (asked) scene(asked); else void app.start().then(() => (linked ? openLinked(linked) : undefined));
 
   /** Whether the field in use has been typed in. Until then Ctrl+Z belongs to the map. */
   let edited = false;
@@ -51,7 +53,7 @@
     else if (k === 'n') app.panel = !app.panel;
     else if ('1234'.includes(k)) app.show((['keys', 'party', 'tables', 'journal'] as const)[+k - 1]!);
     else if (k === 'j') { app.show('journal'); setTimeout(() => document.querySelector<HTMLTextAreaElement>('aside form textarea')?.focus(), 30); }
-    else if (k === '.') app.pass(app.map.kind === 'hex' ? 240 : 10);
+    else if (k === '.') app.pass(isWide(app.map) ? 240 : 10);
     else if (k === '0') app.fit();
     else if (k === '=' || k === '+') view?.zoom(1.25); else if (k === '-') view?.zoom(.8);
     else if (k === '?') app.dialog = 'help';

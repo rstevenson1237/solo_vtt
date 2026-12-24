@@ -70,7 +70,7 @@
   let bendAcross: boolean | null = null, startView: View = app.view;
 
   const zoomAt = (s: Pt, by: number) => {
-    const v = app.view, k = Math.min(140, Math.max(5, v.k * by)), f = k / v.k;
+    const v = app.view, k = Math.min(140, Math.max(3, v.k * by)), f = k / v.k;
     app.view = { k, x: s[0] - (s[0] - v.x) * f, y: s[1] - (s[1] - v.y) * f };
   };
   function onwheel(e: WheelEvent) {
@@ -449,7 +449,7 @@
     app.fit = () => {
       const m = app.map, b = (m.fog.on && !app.peek && seenBox(m)) || mapBox(m, app.here.map((a) => [a.x, a.y] as Pt)), { w, h } = app.size, left = w > 720 ? 76 : 16, top = 68, bottom = w > 720 ? 92 : 24;
       if (!b) { app.view = { k: 36, x: Math.round(w / 2 - (hex ? 0 : 36 * 5)), y: Math.round(h / 2 - (hex ? 0 : 36 * 5)) }; return; }
-      const k = Math.min(56, Math.max(8, Math.min((w - left - 28) / (b[2] - b[0] + 2), (h - top - bottom) / (b[3] - b[1] + 2))));
+      const k = Math.min(56, Math.max(m.image?.ground ? 3 : 8, Math.min((w - left - 28) / (b[2] - b[0] + 2), (h - top - bottom) / (b[3] - b[1] + 2))));
       app.view = { k, x: left + (w - left - 28 - (b[2] + b[0]) * k) / 2 + 14, y: top + (h - top - bottom - (b[3] + b[1]) * k) / 2 };
     };
     app.lookAt = (x, y) => {

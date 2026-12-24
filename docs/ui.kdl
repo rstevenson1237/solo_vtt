@@ -10,7 +10,7 @@ app "solo-vtt" users=1 storage="indexeddb" server=#false {
 layout "desktop" min-width=1000 {
     region "top" edge="top" height=48 {
         item "campaign-menu" holds="rename, new or open, backup, open backup, look, dice, help"
-        item "map-menu"      holds="every map, add square or hex, generate, bring in a Universal VTT map, picture under the map, rename, delete"
+        item "map-menu"      holds="every map, add square or hex, generate, bring in a setting's region or a Universal VTT map, picture under the map, rename, delete"
         item "status"        shows="Saved in this browser | Saving | Not saved"
         item "undo"; item "redo"; item "find" key="Ctrl K"; item "save or print" holds="PNG | PDF to scale, with a sketch of where the sheets are cut"; item "notebook" key="N"
     }
