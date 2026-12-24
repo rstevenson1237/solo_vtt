@@ -25,6 +25,8 @@ export interface GameMap {
   scale: { per: number; unit: string };
   /** The book this map came from and its name there, as setting/id, so that opening it again finds this one. */
   source?: string;
+  /** The setting's region it lies in, as setting/code. */
+  region?: string;
   items: Item[];
   hexes: Record<string, Hex>;
   /** What has been explored, as "x,y" cells or "q,r" hexes. Only used while `on`. */
@@ -61,6 +63,10 @@ export interface Timer { id: string; name: string; left: number; every: number; 
   /** With a table: how many times in six the check comes up. Left out, it always does. */
   chance?: number }
 export interface Entry { id: string; at: number; clock: number; type: 'note' | 'roll' | 'table' | 'time' | 'fight'; title: string; text?: string }
+/** A setting's region, and what passing time rolls there: rows is its d6 table of Events, Encounters or Danger. */
+export interface Place { id: string; name: string; rating: 'SAFE' | 'WILD' | 'DANGEROUS'; die: number; rows: Record<string, string>; weather: Record<string, string>; distance: Record<string, string> }
+/** How things stand in the region the party is in. `events` is the day Events was last rolled in this stay, and `met` what a FAILURE in the wild has still to roll. */
+export interface Passing { region: string; danger: number; events: number; met: '' | 'Encounter' | 'Distance'; weather: { n: number; until: number }; last: { title: string; text: string } }
 export interface Fight { mode: 'side' | 'each'; round: number; turn: number; first?: 'party' | 'foe';
   /** Whose turn it is when everybody acts alone. */
   who?: string;
@@ -79,6 +85,8 @@ export interface Campaign {
   tables: Table[];
   /** The creatures of the setting its regions came from. */
   creatures?: Creature[];
+  places?: Place[];
+  passing?: Passing;
   /** Minutes since the campaign began. */
   clock: number; timers: Timer[];
   fight?: Fight;
@@ -109,9 +117,11 @@ export function newCampaign(name: string, map: GameMap, rules = ''): Campaign {
 export const TURN = 10, WATCH = 240, DAY = 1440;
 /** Ground crossed by the watch, not by the turn: hexes, and squares measured in miles. */
 export const isWide = (m: GameMap) => m.kind === 'hex' || /^(mi|mile|miles|km)$/i.test(m.scale.unit.trim());
-export function clockText(minutes: number, wide: boolean) {
+/** `words` counts in days, watches and turns, as setting_builder does, down to the one named. */
+export function clockText(minutes: number, wide: boolean, words?: 'day' | 'watch' | 'turn') {
   const day = Math.floor(minutes / DAY) + 1, m = minutes % DAY;
   const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  if (words) return `Day ${day}${words !== 'day' ? `, watch ${Math.floor(m / WATCH) + 1}` : ''}${words === 'turn' ? `, turn ${Math.floor((m % WATCH) / TURN) + 1}` : ''}`;
   return wide ? `Day ${day}, watch ${Math.floor(m / WATCH) + 1}` : `Day ${day}, ${time}`;
 }
 

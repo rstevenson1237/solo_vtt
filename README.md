@@ -17,6 +17,7 @@ This is a working prototype of the interface. Expect it to change, and keep back
 - Two sets of rules: D&D, or the Action Dice rules of setting_builder, with characters brought in from its Party page
 - Maps from Dungeondraft, Dungeon Alchemist and others (`.dd2vtt`, `.df2vtt`, `.uvtt`), with their walls and doors
 - A setting's regions, opened from its setting_builder site with every location keyed and its write-up in the notes; keys lead on to the regions next door
+- The region's own time, under Action Dice: its Difficulty die, the Danger die, and its Events, Weather and Encounter tables, in days, watches or turns
 - The setting's Bestiary and Named Creatures, picked from a list or stood on the map from the key that speaks of them
 - Pictures on tokens
 - 3D dice for everything the app rolls, thrown together when several people roll at once; random tables, a clock, torches and repeating checks, and a journal that collects all of it
@@ -44,6 +45,7 @@ npm run dev
 | `content/rules.kdl` | The rules a campaign can use, and their sheets. Action Dice follow setting_builder's `campaign/Designer_Notes.md`. |
 | `content/*.kdl` | Tools, doors, symbols, sites, terrain, looks and starter tables. Edit these to change the app's content. |
 | `src/lib/muster.ts` | Puts newcomers on the map: heroes, foes and a setting's creatures |
+| `src/lib/passing.ts` | What time rolls in a setting's region, by the same rules as setting_builder's `tools/site_assets/time.js` |
 | `src/lib/region.ts` | Opens a region's map file from a setting_builder site. Its format is set by setting_builder's `tools/tabletop.py`. |
 | `src/lib` | The model, geometry, dice, drawing and storage |
 | `src/ui` | The screen |

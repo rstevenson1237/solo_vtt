@@ -1,16 +1,18 @@
 // Reads a region from a setting's own site: its maps, with every location keyed by its code and its write-up.
 // setting_builder writes the file in tools/tabletop.py; a change to the format is a change to both.
 import type { DungeonSpec } from 'artgen-mapgen/dungeon/spec.js';
-import { creatures, map as clean } from './backup';
+import { creatures, map as clean, place } from './backup';
 import { SYMBOLS } from './content';
 import { dungeonItems, entranceOf } from './generate';
-import { newMap, uid, type Campaign, type Creature, type GameMap, type Item, type Key, type Pt } from './model';
+import { newMap, uid, type Campaign, type Creature, type GameMap, type Item, type Key, type Place, type Pt } from './model';
 
 export interface Region { book: string; title: string; name: string;
   /** Each map, and by key id the maps and locations beyond it that a key leads to. */
   maps: GameMap[]; leads: Map<string, string[]>;
   /** Every creature of the setting, not only this region's. */
-  creatures: Creature[] }
+  creatures: Creature[];
+  /** Its die and the tables time rolls there. */
+  place: Place | null }
 const FORMAT = 'setting-tabletop', MOST = 1000;
 const list = (v: unknown): any[] => (Array.isArray(v) ? v.slice(0, 5000).filter((x) => x && typeof x === 'object') : []);
 const slug = (v: unknown) => String(v ?? '').replace(/[^\w.-]+/g, '-').slice(0, 90);
@@ -30,6 +32,7 @@ export function readRegion(j: any): Region {
   if (!isRegion(j)) throw new Error('That file does not hold a region.');
   if (j.version > 1) throw new Error('That region was made for a newer version of Solo VTT. Reload this page and try again.');
   const book = slug(j.setting) || 'setting', code = String(j.region ?? ''), leads: Region['leads'] = new Map(), maps: GameMap[] = [];
+  const here = place({ ...j, id: `${book}/${slug(code)}`, die: Number(/^d(\d+)$/.exec(String(j.die))?.[1]) });
   for (const m of list(j.maps).slice(0, 50)) {
     if (!(m.cols > 0 && m.rows > 0 && m.cols <= MOST && m.rows <= MOST)) continue;
     const base = newMap('square', [m.id, m.name].filter(Boolean).join(' ')), items: Item[] = [];
@@ -43,10 +46,10 @@ export function readRegion(j: any): Region {
       items.push({ id, t: 'key', n: k.code, name: k.name, note: k.note, x: k.x, y: k.y, who: k.creatures });
       if (to.length) leads.set(id, to);
     }
-    maps.push(clean({ ...base, scale: m.scale, items, source: `${book}/${slug(m.id)}` }, base.id));
+    maps.push(clean({ ...base, scale: m.scale, items, source: `${book}/${slug(m.id)}`, ...(here ? { region: here.id } : {}) }, base.id));
   }
   if (!maps.length) throw new Error('That region holds no map that can be drawn.');
-  return { book, title: String(j.title ?? '').slice(0, 200) || 'Untitled campaign', name: [code, j.name].filter(Boolean).join(' ').slice(0, 200), maps, leads, creatures: creatures(j.creatures) };
+  return { book, title: String(j.title ?? '').slice(0, 200) || 'Untitled campaign', name: [code, j.name].filter(Boolean).join(' ').slice(0, 200), maps, leads, creatures: creatures(j.creatures), place: here };
 }
 
 const keysOf = (m: GameMap) => m.items.filter((i): i is Key => i.t === 'key');
@@ -56,7 +59,9 @@ export function wayIn(m: GameMap): Pt { const k = keysOf(m).find((x) => x.link) 
 /** Adds the maps a campaign does not have yet, takes the setting's creatures as they are now, and joins keys to the maps they lead to, both ways. Returns the region's first map and how many came in. */
 export function joinRegion(c: Campaign, r: Region): { first: string; added: number } {
   const fresh = r.maps.filter((m) => !c.maps.some((x) => x.source === m.source));
-  // A map already here stays as it was left; its keys only learn who is met there now.
+  // A map already here stays as it was left; its keys only learn who is met there now, and it which region it is in.
+  for (const m of r.maps) { const old = c.maps.find((x) => x.source === m.source); if (old && m.region) old.region = m.region; }
+  if (r.place) c.places = [...(c.places ?? []).filter((p) => p.id !== r.place!.id), r.place];
   for (const m of r.maps) for (const k of keysOf(m)) { const old = c.maps.find((x) => x.source === m.source)?.items.find((i): i is Key => i.t === 'key' && i.n === k.n); if (old && k.who) old.who = k.who; }
   c.maps.push(...fresh);
   if (r.creatures.length) c.creatures = [...(c.creatures ?? []).filter((x) => !r.creatures.some((y) => y.name === x.name)), ...r.creatures];

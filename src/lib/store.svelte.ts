@@ -3,13 +3,14 @@ import { produce, type Draft } from 'immer';
 import { createStore, del, get, keys, getMany, setMany } from 'idb-keyval';
 import { LOOKS, TERRAIN, type Look, type Table, type ToolId } from './content';
 import {
-  clockText, COLOURS, isWide, newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type GameMap, type Item, type Pt,
+  clockText, COLOURS, isWide, newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type GameMap, type Item, type Passing, type Place, type Pt, TURN, WATCH,
 } from './model';
 import { cellsBetween, hexAt, hexesWithin, hexKey, inRing, itemBox, seenFrom } from './geo';
 import { isSeen } from './draw';
 import { entranceOf } from './generate';
 import { joinRegion, wayIn, type Region } from './region';
 import { bumped, diceText, readDice, startFields, usesActionDice } from './rules';
+import { dueIn, entering, harder, moved, passingIn, placeOf, rolled, stepOf as stepOn, unitOf, type Due } from './passing';
 import { march, nearestFloor, standing } from './walk';
 import { D6, emptyPool, roll, rollTable, type Part, type Pool, type Result, type Throw } from './dice';
 
@@ -17,8 +18,8 @@ const db = createStore('solo-vtt', 'campaigns');
 export interface Summary { id: string; name: string; changed: number; maps: number; backedUp?: number;
   /** The books its maps came from. */
   books?: string[] }
-type Step = Pick<Campaign, 'maps' | 'mapId' | 'actors' | 'tables' | 'clock' | 'timers' | 'fight' | 'fields' | 'name' | 'rules'>;
-const stepOf = (c: Campaign): Step => ({ maps: c.maps, mapId: c.mapId, actors: c.actors, tables: c.tables, clock: c.clock, timers: c.timers, fight: c.fight, fields: c.fields, name: c.name, rules: c.rules });
+type Step = Pick<Campaign, 'maps' | 'mapId' | 'actors' | 'tables' | 'clock' | 'timers' | 'fight' | 'fields' | 'name' | 'rules' | 'passing'>;
+const stepOf = (c: Campaign): Step => ({ maps: c.maps, mapId: c.mapId, actors: c.actors, tables: c.tables, clock: c.clock, timers: c.timers, fight: c.fight, fields: c.fields, name: c.name, rules: c.rules, passing: c.passing });
 
 const saved = <T extends object>(key: string, start: T): T => {
   try { return { ...start, ...JSON.parse(localStorage.getItem(key) ?? '{}') }; } catch { return start; }
@@ -292,7 +293,7 @@ class App {
     let got = { first: '', added: 0 };
     const joined = produce(this.doc, (d) => { got = joinRegion(d as Campaign, r); });
     if (got.added) this.edit((d) => { d.maps = joined.maps as Draft<GameMap>[]; d.mapId = got.first; }, 'arrive');
-    this.#put({ ...this.doc, maps: joined.maps, creatures: joined.creatures });
+    this.#put({ ...this.doc, maps: joined.maps, creatures: joined.creatures, places: joined.places });
     this.goTo(got.first); this.selected = []; this.tool = 'select'; this.show('keys'); this.fit();
     const party = this.doc.actors.filter((a) => a.side === 'party'), away = party.some((a) => a.mapId) && !party.some((a) => a.mapId && r.maps.some((m) => m.source === this.doc.maps.find((x) => x.id === a.mapId)?.source));
     if (!party.some((a) => a.mapId)) this.bring(); else this.endGroup();
@@ -347,19 +348,19 @@ class App {
     return text;
   }
   /** Time passes: timers run down, and each that ends says so once. Checks with a chance are all rolled together. */
-  pass(minutes: number) {
+  pass(minutes: number, { change, said: first = '' }: { change?: (d: Draft<Campaign>) => void; said?: string } = {}) {
     const turns = minutes / 10, ended: { name: string; table?: string; chance?: number }[] = [];
     this.edit((d) => {
-      d.clock += minutes;
+      d.clock += minutes; change?.(d);
       for (const t of d.timers) {
         if (t.left <= 0) continue;
         t.left -= turns;
         if (t.left <= 0) { ended.push({ name: t.name, table: t.table, chance: t.chance }); t.left = t.every ? t.every - ((-t.left) % t.every) : 0; }
       }
     });
-    if (!ended.length) return;
+    if (!ended.length) { if (first) this.say(first, this.due && { label: `Roll ${this.due}`, run: () => { if (this.due) void this.rollDue(this.due); } }); return; }
     // A check with a chance is rolled here and now; its table is only offered when something comes of it.
-    const said: string[] = [], lines: [string, string][] = [], parts: Part[] = []; let table: Table | undefined;
+    const said: string[] = first ? [first] : [], lines: [string, string][] = [], parts: Part[] = []; let table: Table | undefined;
     for (const e of ended) {
       const own = this.doc.tables.find((t) => t.id === e.table), r = own && e.chance ? roll(D6) : undefined, hit = !r || r.total <= e.chance!;
       if (r) parts.push({ ...r, who: e.name, tag: ended.length > 1 ? e.name : undefined });
@@ -374,7 +375,42 @@ class App {
       this.say(said.join(' '), table && { label: `Roll ${table.name}`, run: () => { void this.rollOn(table!.id); this.show('journal'); } });
     });
   }
-  clockText(at = this.doc.clock) { return clockText(at, isWide(this.map)); }
+  clockText(at = this.doc.clock) { return clockText(at, isWide(this.map), this.action ? unitOf(this.doc) : undefined); }
+
+  /** The region the open map lies in, when its die and tables are in play. */
+  get spot(): Place | undefined { return placeOf(this.doc); }
+  /** Changes how things stand in the open map's region as time passes, and says and writes down what came of it. */
+  #tell(minutes: number, change: (t: Passing) => void, quiet = false) {
+    const t: Passing = structuredClone(passingIn(this.doc, this.spot!)); change(t);
+    const { title, text } = t.last, said = [title, text].filter(Boolean).join('. ');
+    this.log('time', title, text);
+    this.pass(minutes, { change: (d) => { d.passing = t; }, said: quiet ? '' : said });
+  }
+  /** One turn, watch or day goes by, whichever the open map is played in. */
+  passOne() {
+    const p = this.spot;
+    if (p) this.pass(stepOn(this.doc.clock, unitOf(this.doc))); else this.pass(isWide(this.map) ? WATCH : TURN);
+  }
+  /** Throws one die for the region and gives what it shows once it lies still, unless another campaign or map was opened meanwhile. */
+  async #forRegion(who: string, sides: number, over: Partial<Pool> = {}): Promise<number | null> {
+    if (this.throwing) return null;
+    const id = this.doc.id, map = this.doc.mapId, r = roll({ dice: [sides], bonus: 0, mode: 'each', edge: '', ...over });
+    await this.throwDice({ parts: [{ ...r, text: `${who}: ${r.text}` }], say: '' });
+    return this.doc.id === id && this.doc.mapId === map ? r.total : null;
+  }
+  /** The party acts as a group: the region's Difficulty die is rolled and, outside a SAFE region, time passes. */
+  async move() {
+    const p = this.spot; if (!p) return;
+    const n = await this.#forRegion('Difficulty', p.die, { banded: true }); if (n === null) return;
+    this.#tell(p.rating === 'SAFE' ? 0 : stepOn(this.doc.clock, unitOf(this.doc)), (t) => moved(t, p, n));
+  }
+  async rollDue(name: Due) {
+    const p = this.spot; if (!p) return;
+    const n = await this.#forRegion(name, 6, { edge: harder(passingIn(this.doc, p), name) ? 'dis' : '' }); if (n === null) return;
+    this.#tell(0, (t) => rolled(t, p, name, n, this.doc.clock));
+  }
+  setDanger(n: number) { const p = this.spot; if (p) this.#tell(0, (t) => { t.danger = n; t.last = { title: `Danger ${n}`, text: p.rows[n] ?? '' }; }, true); }
+  get due(): Due | undefined { const p = this.spot; return p && dueIn(this.doc, p); }
 
   /** Puts an actor somewhere on the open map, and explores what it can see. `from` is where the move began. */
   place(id: string, at: Pt, from?: Pt, group = '', quiet = false) {
@@ -383,7 +419,9 @@ class App {
       const a = d.actors.find((x) => x.id === id), m = d.maps.find((x) => x.id === d.mapId)!;
       if (!a) return;
       [a.x, a.y] = at; a.mapId = m.id; delete a.waiting;
-      if (!m.fog.on || a.side !== 'party') return;
+      if (a.side !== 'party') return;
+      if (m.region && d.passing?.region !== m.region && d.places?.some((p) => p.id === m.region)) d.passing = entering(m.region, d.passing as Passing);
+      if (!m.fog.on) return;
       const map = this.map;
       const seen = m.kind === 'hex'
         ? hexesWithin(hexAt(at[0], at[1]), m.fog.radius).map(hexKey)

@@ -28,6 +28,7 @@ layout "desktop" min-width=1000 {
         item "result" when="the dice have landed" for="7s" over="the notebook too, where that covers the map"
         item "timers" show=2
         item "clock" holds="turn, hour, watch, day, timers"
+        item "region" when="Action Dice, on a map from a setting" holds="Difficulty die, Danger die or the region's tables; the one that is due stands beside it" clock="days in SAFE, watches in WILD, turns in DANGEROUS"
         item "pass" square="1 turn, 10 minutes" hex="1 watch, 4 hours" key="."
     }
     region "view" edge="bottom-left" holds="zoom out, whole map, zoom in"

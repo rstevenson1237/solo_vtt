@@ -1,6 +1,5 @@
 <script lang="ts">
   import { app } from '../lib/store.svelte';
-  import { isWide } from '../lib/model';
   import { openLinked } from '../lib/files';
   import { toolsFor } from '../lib/content';
   import { scene } from '../lib/scenes';
@@ -53,7 +52,7 @@
     else if (k === 'n') app.panel = !app.panel;
     else if ('1234'.includes(k)) app.show((['keys', 'party', 'tables', 'journal'] as const)[+k - 1]!);
     else if (k === 'j') { app.show('journal'); setTimeout(() => document.querySelector<HTMLTextAreaElement>('aside form textarea')?.focus(), 30); }
-    else if (k === '.') app.pass(isWide(app.map) ? 240 : 10);
+    else if (k === '.') app.passOne();
     else if (k === '0') app.fit();
     else if (k === '=' || k === '+') view?.zoom(1.25); else if (k === '-') view?.zoom(.8);
     else if (k === '?') app.dialog = 'help';
