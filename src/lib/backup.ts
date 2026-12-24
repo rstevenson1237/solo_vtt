@@ -1,7 +1,7 @@
 // Reads a backup file. Nothing in it is trusted: each part is rebuilt piece by piece, so a damaged file opens with
 // what can be saved of it and can never stop the app from starting.
 import { DOORS, doorKind, RULES, TERRAIN } from './content';
-import { newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type Field, type GameMap, type Item, type Pt, type Timer } from './model';
+import { newCampaign, newMap, uid, type Actor, type Campaign, type Creature, type Entry, type Field, type GameMap, type Item, type Pt, type Timer } from './model';
 
 const num = (v: unknown, or = 0, lo = -1e5, hi = 1e5) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or);
 const str = (v: unknown, or = '', most = 20_000) => (typeof v === 'string' ? v.slice(0, most) : typeof v === 'number' ? String(v) : or);
@@ -26,9 +26,14 @@ function item(i: any, id: string): Item | null {
     case 'door': return { id, t: 'door', x, y, a: num(i.a), kind: DOORS.some((d) => d.id === i.kind) ? i.kind : doorKind('').id, w: num(i.w, 1, 0.1, 50), ...(typeof i.open === 'boolean' ? { open: i.open } : {}) };
     case 'symbol': return { id, t: 'symbol', kind: str(i.kind, 'trap', 60), x, y, a: num(i.a), s: num(i.s, 1, 0.1, 50) };
     case 'text': return { id, t: 'text', x, y, text: str(i.text, '', 500), size: num(i.size, 0.6, 0.1, 20) };
-    case 'key': return { id, t: 'key', n: str(i.n, '?', 12), name: str(i.name, '', 200), note: str(i.note), x, y, ...(i.link ? { link: str(i.link, '', 60) } : {}) };
+    case 'key': return { id, t: 'key', n: str(i.n, '?', 12), name: str(i.name, '', 200), note: str(i.note), x, y, ...(i.link ? { link: str(i.link, '', 60) } : {}), ...(list(i.who).length ? { who: list(i.who, 20).map((w) => ({ name: str(w.name, '', 200), count: /^\d{1,3}(-\d{1,3})?$/.test(str(w.count)) ? str(w.count) : '1' })) } : {}) };
     default: return null;
   }
+}
+/** The creatures of a setting, each with a name of its own. */
+export function creatures(v: unknown): Creature[] {
+  const all = list(v, 1000).map((c): Creature => ({ name: str(c.name, '', 200).trim(), ad: str(c.ad, '1d6', 20), ma: Math.floor(num(c.ma, 1, 1, 40)), special: str(c.special, '', 2000), numbers: str(c.numbers, '1', 20), note: str(c.note), ...(c.named ? { named: true } : {}) }));
+  return all.filter((c, i) => c.name && all.findIndex((x) => x.name === c.name) === i);
 }
 /** One map, rebuilt from whatever was read. */
 export function map(m: any, id: string): GameMap {
@@ -58,11 +63,11 @@ export function readBackup(text: string): Campaign {
   const actors = list(c.actors, 2000).map((a): Actor => ({
     id: own(a.id), name: str(a.name, 'Nobody', 200), letter: str(a.letter, '?', 3) || '?', color: colour(a.color, '#3d4a55'), side: a.side === 'foe' ? 'foe' : 'party',
     fields: Object.fromEntries(Object.entries(a.fields && typeof a.fields === 'object' ? a.fields : {}).slice(0, 200).map(([k, v]) => [k, str(v, '', 2000)])), note: str(a.note), x: num(a.x), y: num(a.y),
-    ...(has.has(a.mapId) ? { mapId: a.mapId } : {}), ...(Number.isFinite(a.init) ? { init: a.init } : {}), ...(typeof a.down === 'boolean' ? { down: a.down } : {}), ...(a.ownLetter ? { ownLetter: true } : {}), ...(a.die ? { die: str(a.die, '', 60) } : {}), ...(a.sheet ? { sheet: str(a.sheet, '', 60) } : {}), ...(Array.isArray(a.rolls) ? { rolls: a.rolls.slice(0, 40).map((n: unknown) => num(n)) } : {}), ...(typeof a.pic === 'string' && a.pic.length < 2e6 && PORTRAIT.test(a.pic) ? { pic: a.pic } : {}),
+    ...(has.has(a.mapId) ? { mapId: a.mapId } : {}), ...(Number.isFinite(a.init) ? { init: a.init } : {}), ...(typeof a.down === 'boolean' ? { down: a.down } : {}), ...(a.waiting ? { waiting: true } : {}), ...(a.ownLetter ? { ownLetter: true } : {}), ...(a.die ? { die: str(a.die, '', 60) } : {}), ...(a.sheet ? { sheet: str(a.sheet, '', 60) } : {}), ...(Array.isArray(a.rolls) ? { rolls: a.rolls.slice(0, 40).map((n: unknown) => num(n)) } : {}), ...(typeof a.pic === 'string' && a.pic.length < 2e6 && PORTRAIT.test(a.pic) ? { pic: a.pic } : {}),
   }));
   const timers = list(c.timers, 200).map((t): Timer => ({ id: own(t.id), name: str(t.name, 'Timer', 100), left: num(t.left, 0, 0), every: num(t.every, 0, 0), ...(tables.some((b) => b.id === t.table) ? { table: t.table } : {}), ...(Number.isFinite(t.chance) ? { chance: num(t.chance, 1, 1, 6) } : {}) }));
   const log = list(c.log, 100_000).map((e): Entry => ({ id: own(e.id), at: num(e.at, 0, 0, 1e14), clock: num(e.clock, 0, 0, 1e9), type: ['note', 'roll', 'table', 'time', 'fight'].includes(e.type) ? e.type : 'note', title: str(e.title), ...(e.text ? { text: str(e.text) } : {}) }));
   const f = c.fight, fight = f && typeof f === 'object' && (f.declaring || actors.some((a) => a.init !== undefined)) ? { mode: f.mode === 'each' ? 'each' as const : 'side' as const, round: num(f.round, 1, 1), turn: num(f.turn, 0, 0, 1), first: f.first === 'foe' ? 'foe' as const : 'party' as const, ...(actors.some((a) => a.id === f.who) ? { who: f.who } : {}), ...(Number.isInteger(f.nth) && f.nth > 0 ? { nth: num(f.nth, 0, 0, 40) } : {}), ...(f.declaring ? { declaring: true } : {}) } : undefined;
   return { ...base, id: str(c.id, '', 60) || base.id, made: num(c.made, base.made, 0, 1e14), changed: num(c.changed, base.changed, 0, 1e14), ...(RULES.some((r) => r.id === c.rules) ? { rules: c.rules } : {}), ...(Number.isFinite(c.backedUp) ? { backedUp: c.backedUp } : {}),
-    maps, mapId: has.has(c.mapId) ? c.mapId : maps[0]!.id, tables, fields, actors, timers, log, clock: num(c.clock, 480, 0, 1e9), ...(fight ? { fight } : {}) };
+    maps, mapId: has.has(c.mapId) ? c.mapId : maps[0]!.id, tables, fields, actors, ...(list(c.creatures).length ? { creatures: creatures(c.creatures) } : {}), timers, log, clock: num(c.clock, 480, 0, 1e9), ...(fight ? { fight } : {}) };
 }

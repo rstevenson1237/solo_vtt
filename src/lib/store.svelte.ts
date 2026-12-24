@@ -6,6 +6,7 @@ import {
   clockText, COLOURS, isWide, newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type GameMap, type Item, type Pt,
 } from './model';
 import { cellsBetween, hexAt, hexesWithin, hexKey, inRing, itemBox, seenFrom } from './geo';
+import { isSeen } from './draw';
 import { entranceOf } from './generate';
 import { joinRegion, wayIn, type Region } from './region';
 import { bumped, diceText, readDice, startFields, usesActionDice } from './rules';
@@ -97,6 +98,8 @@ class App {
   get map(): GameMap { return this.doc.maps.find((m) => m.id === this.doc.mapId) ?? this.doc.maps[0]!; }
   get look(): Look { return LOOKS.find((l) => l.id === ((this.demo && this.demoLook) || this.set.look)) ?? LOOKS[0]!; }
   get here(): Actor[] { return this.doc.actors.filter((a) => a.mapId === this.map.id); }
+  /** Everybody a fight here can reach: foes set waiting out of sight stay out of it until the party finds them. */
+  get facing(): Actor[] { return this.here.filter((a) => !a.waiting || isSeen(this.map, a.x, a.y)); }
   get canUndo() { return this.#undo.length > 0; }
   get canRedo() { return this.#redo.length > 0; }
   get items(): Item[] { return this.map.items.filter((i) => this.selected.includes(i.id)); }
@@ -289,6 +292,7 @@ class App {
     let got = { first: '', added: 0 };
     const joined = produce(this.doc, (d) => { got = joinRegion(d as Campaign, r); });
     if (got.added) this.edit((d) => { d.maps = joined.maps as Draft<GameMap>[]; d.mapId = got.first; }, 'arrive');
+    if (joined.creatures) this.#put({ ...this.doc, creatures: joined.creatures });
     this.goTo(got.first); this.selected = []; this.tool = 'select'; this.show('keys'); this.fit();
     const party = this.doc.actors.filter((a) => a.side === 'party'), away = party.some((a) => a.mapId) && !party.some((a) => a.mapId && r.maps.some((m) => m.source === this.doc.maps.find((x) => x.id === a.mapId)?.source));
     if (!party.some((a) => a.mapId)) this.bring(); else this.endGroup();
@@ -378,7 +382,7 @@ class App {
     this.edit((d) => {
       const a = d.actors.find((x) => x.id === id), m = d.maps.find((x) => x.id === d.mapId)!;
       if (!a) return;
-      [a.x, a.y] = at; a.mapId = m.id;
+      [a.x, a.y] = at; a.mapId = m.id; delete a.waiting;
       if (!m.fog.on || a.side !== 'party') return;
       const map = this.map;
       const seen = m.kind === 'hex'

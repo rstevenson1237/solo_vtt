@@ -2,15 +2,14 @@
   import { untrack } from 'svelte';
   import type { Draft } from 'immer';
   import { app } from '../lib/store.svelte';
-  import { batchNames, COLOURS, kindOf, nextLetter, turnOrder, uid, type Actor, type Campaign, type Field, type Pt } from '../lib/model';
-  import { bumped, declared, diceFields, diceText, fieldsFor, readDice, roundTurns, settle, startFields, turnAfter, vital, type Turn } from '../lib/rules';
+  import { COLOURS, kindOf, nextLetter, turnOrder, type Actor, type Campaign, type Creature, type Field } from '../lib/model';
+  import { bumped, declared, diceFields, diceText, fieldsFor, readDice, roundTurns, settle, turnAfter, vital, type Turn } from '../lib/rules';
   import { sheetsHere, tokenOf } from '../lib/sheets';
   import { takeSheetFiles, takeSheets } from '../lib/files';
-  import { D6, parsePool, roll, rollSides, type Part, type Pool, type Throw } from '../lib/dice';
+  import { parsePool, roll, rollSides, type Part, type Pool, type Throw } from '../lib/dice';
   import { warmDice } from '../lib/dicebox';
-  import { dist } from '../lib/geo';
+  import { creatureCalled, howMany, initiative, muster, spots } from '../lib/muster';
   import { tokenPicture } from '../lib/pictures';
-  import { nearestFloor, standing } from '../lib/walk';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import Notes from './Notes.svelte';
@@ -21,10 +20,10 @@
   const DOTTED = ['level', 'wounds', 'madness', 'luck'];
   /** While initiative is in the air the panel keeps quiet about who goes first. */
   const fight = $derived(app.doc.fight), hush = $derived(app.throwing), party = $derived(app.doc.actors.filter((a) => a.side === 'party')), foes = $derived(app.doc.actors.filter((a) => a.side === 'foe'));
-  const order = $derived<Partial<Turn>[] & { a: Actor }[]>(fight?.mode !== 'each' ? [] : hush || fight.declaring ? app.here.map((a) => ({ a })) : action ? [...roundTurns(app.doc), ...app.here.filter((a) => a.init === undefined).map((a) => ({ a }))] : turnOrder(app.doc).map((a) => ({ a }))), counter = $derived(vital(app.doc.fields, 'foe'));
+  const order = $derived<Partial<Turn>[] & { a: Actor }[]>(fight?.mode !== 'each' ? [] : hush || fight.declaring ? app.facing.map((a) => ({ a })) : action ? [...roundTurns(app.doc), ...app.facing.filter((a) => a.init === undefined).map((a) => ({ a }))] : turnOrder(app.doc).map((a) => ({ a }))), counter = $derived(vital(app.doc.fields, 'foe'));
   /** Encounter Initiative: everybody declares a die, all roll at once, and the round runs from the highest roll down. */
   const declaring = $derived(!!fight?.declaring);
-  let edge = $state<Record<string, Pool['edge']>>({}), sheetPicker: HTMLInputElement;
+  let edge = $state<Record<string, Pool['edge']>>({}), sheetPicker: HTMLInputElement, adder = $state<HTMLButtonElement>();
   const lineField = (a: Actor) => (fight && declared(app.doc.fields, a)) || vital(app.doc.fields, a.side);
   /** Sheets the Party page keeps in this browser, looked up when the menu opens. */
   let sheets = $state.raw<ReturnType<typeof sheetsHere>>([]);
@@ -35,36 +34,15 @@
   const nowId = $derived(!hush && fight?.mode === 'each' ? (fight.who ?? '') : '');
   const set = (id: string, f: (a: Actor) => void, group = '') => app.edit((d) => f(d.actors.find((a) => a.id === id) as Actor), group);
   $effect(() => { if (app.actorId && untrack(() => open) !== app.actorId) { open = app.actorId; openAt = 0; } });
-  /** Where newcomers turn up: heroes by the party, foes a few steps off, always on floor that has been found. */
-  function spots(side: 'party' | 'foe', n: number): Pt[] {
-    const v = app.view, lead = app.here.find((a) => a.side === 'party'), mid: Pt = [(app.size.w / 2 - v.x) / v.k, (app.size.h / 2 - v.y) / v.k];
-    const from = nearestFloor(app.map, lead ? [lead.x, lead.y] : mid);
-    if (app.map.kind === 'hex') { const next = lead && side === 'foe' ? [from[0] + 1.5, from[1] + Math.sqrt(3) / 2] as Pt : from, near = app.here.filter((a) => dist([a.x, a.y], next) < 1).length; return standing(app.map, next, near + n, []).slice(-n); }
-    return standing(app.map, from, n, app.here.map((a) => [a.x, a.y] as Pt), { far: side === 'foe' && lead ? 3 : 0, seenOnly: true });
-  }
   function add(side: 'party' | 'foe', name: string, count = 1) {
-    const all = app.doc.actors, fields = startFields(app.doc.fields, side);
-    const letters = all.map((a) => a.letter), made: Actor[] = [], colour = side === 'foe' ? COLOURS[0]! : COLOURS.slice(1).find((c) => !all.some((a) => a.color === c)) ?? COLOURS[1]!;
-    const each = hp.trim(), pool = counter?.type === 'dice' ? readDice(each) : null, dice = pool ? null : parsePool(each), life: Part[] = [], turn: Part[] = [], pic = all.find((a) => a.side === side && a.pic && kindOf(a.name) === kindOf(name))?.pic;
-    const sideHas = fight?.mode === 'side' ? app.here.find((a) => a.side === side)?.init : undefined;
-    for (const n of batchNames(name, count, all.map((a) => a.name))) {
-      const num = /(\d+)$/.exec(n)?.[1] ?? '', first = name[0]!.toUpperCase(), want = side === 'foe' ? first + num : first;
-      const letter = letters.includes(want) ? nextLetter(letters) : want; letters.push(letter);
-      const as = { who: n, tag: letter, colour };
-      let hits = +each || 1, init = sideHas;
-      if (side === 'foe' && counter && dice) { const r = roll(dice); hits = Math.max(1, r.total); life.push({ ...r, ...as }); }
-      // Somebody who turns up mid-fight has their side's roll, or a roll of their own.
-      if (fight && !action && init === undefined) { const r = roll(initiative({ fields })); init = r.total; turn.push({ ...r, ...as }); }
-      made.push({ id: uid(), name: n, letter, color: colour, side, fields: { ...fields, ...(side !== 'foe' || !counter || !each ? {} : counter.type === 'dice' ? (pool ? { [counter.id]: diceText(pool) } : {}) : full(hits)) }, note: '', x: 0, y: 0, ...(pic ? { pic } : {}), ...(fight && init !== undefined ? { init } : {}) });
-    }
-    if (side === 'foe' && counter?.type === 'dice' && each && !pool) app.say(`“${each}” is not Action Dice, so each has ${counter.start.split('/').pop()}. Try 4d6+1.`);
-    fresh = life.length ? made.map((a) => a.id) : [];
-    void app.throwDice(...[{ parts: life, say: `${counter?.label}: ${life.map((r) => r.total).join(', ')}` }, { parts: turn, say: 'Initiative' }].filter((t) => t.parts.length));
-    app.edit((d) => { d.actors.push(...made); }, 'add-actors');
-    const at = spots(side, made.length);
-    made.forEach((a, i) => app.place(a.id, at[i]!, undefined, 'add-actors', true));
-    app.endGroup(); if (count === 1) { open = made[0]!.id; app.actorId = made[0]!.id; app.selected = []; app.tool = 'select'; if (side === 'party') setTimeout(() => { const el = document.getElementById(`who-${made[0]!.id}`) as HTMLInputElement | null; el?.focus(); el?.select(); }, 30); }
+    const each = side === 'foe' ? hp.trim() : '', creature = side === 'foe' && action ? creatureCalled(name) : undefined;
+    if (counter?.type === 'dice' && each && !readDice(each)) app.say(`“${each}” is not Action Dice, so each has ${creature?.ad ?? counter.start.split('/').pop()}. Try 4d6+1.`);
+    const { made, rolled } = muster(side, creature?.name ?? name, count, { each, creature });
+    fresh = rolled ? made.map((a) => a.id) : [];
+    if (count === 1) { open = made[0]!.id; app.actorId = made[0]!.id; app.selected = []; app.tool = 'select'; if (side === 'party') setTimeout(() => { const el = document.getElementById(`who-${made[0]!.id}`) as HTMLInputElement | null; el?.focus(); el?.select(); }, 30); }
   }
+  /** Writes a creature into the line that adds foes, in its usual numbers. */
+  function choose(c: Creature) { foe = c.name; many = howMany(c.numbers); hp = ''; setTimeout(() => adder?.focus(), 30); }
   /** Puts a picture on one token, and offers it to the rest of its kind. */
   async function picture(input: HTMLInputElement) {
     const f = input.files?.[0], id = picFor; input.value = '';
@@ -76,15 +54,12 @@
     const kin = app.doc.actors.filter((x) => x.side === a.side && x.id !== id && kindOf(x.name) === kindOf(a.name)).map((x) => x.id);
     if (kin.length) app.say(`${a.name} has a picture.`, { label: `Use it for all ${kin.length + 1}`, run: () => app.edit((d) => { for (const x of d.actors) if (kin.includes(x.id)) x.pic = pic; }) });
   }
-  const full = (n: number) => ({ [counter!.id]: `${n}/${n}` });
   /** A new name brings new letters, unless they were typed by hand. */
   function rename(a: Actor, v: string) {
     if (!v || v === a.name) return;
     const taken = app.doc.actors.filter((x) => x.id !== a.id).map((x) => x.letter), num = /(\d+)$/.exec(v)?.[1] ?? '', first = v[0]!.toUpperCase(), two = first + (v[1] ?? '');
     set(a.id, (x) => { x.name = v; if (!x.ownLetter) x.letter = [first + num, two].find((l) => !taken.includes(l)) ?? nextLetter(taken); });
   }
-  /** The dice somebody rolls for initiative: their own field for it, or a d6. */
-  const initiative = (a: { fields: Record<string, string> }) => parsePool(a.fields[app.doc.fields.find((x) => /init/i.test(x.label))?.id ?? ''] ?? '') ?? D6;
   /** Both sides throw at once, again until they differ. Only the last throw counts, but every one is shown. */
   function sides(): { throws: Throw[]; text: string; set: (d: Draft<Campaign>) => void } {
     const all = rollSides(), { party: p, foe: f } = all[all.length - 1]!, first = p.total > f.total ? 'party' as const : 'foe' as const;
@@ -100,7 +75,7 @@
   function encounter() { app.edit((d) => { d.fight = { mode: 'each', round: 1, turn: 0 }; lay(d); }); }
   function rollRound() {
     const parts: (Part & { id: string; best: number; each: number[] })[] = [], out: string[] = [];
-    for (const a of app.here) {
+    for (const a of app.facing) {
       if (a.down) continue;
       const f = declared(app.doc.fields, a), d = readDice(a.fields[f?.id ?? '']);
       if (!d?.ready) { out.push(a.name); continue; }
@@ -135,7 +110,7 @@
       app.edit((d) => { d.fight = { mode, round: 1, turn: 0 }; s.set(d); });
       void app.throwDice(...s.throws); app.log('fight', 'Initiative', s.text); return;
     }
-    const parts = app.here.map((a) => ({ ...roll(initiative(a)), who: a.name, tag: a.letter, colour: a.color, id: a.id }));
+    const parts = app.facing.map((a) => ({ ...roll(initiative(a)), who: a.name, tag: a.letter, colour: a.color, id: a.id }));
     app.edit((d) => {
       for (const p of parts) d.actors.find((a) => a.id === p.id)!.init = p.total;
       d.fight = { mode, round: 1, turn: 0, who: turnOrder(d as Campaign).find((a) => !a.down)?.id };
@@ -205,6 +180,8 @@
   </li>
 {/snippet}
 
+{#snippet bestiary()}{#if action && app.doc.creatures?.length}<Menu label="Choose a creature" title="From the setting's Bestiary and Named Creatures" cls="btn plain" right>{#snippet button()}Bestiary…{/snippet}{#snippet children(close)}
+  {#each [['Bestiary', false], ['Named Creatures', true]] as [title, named]}{@const some = app.doc.creatures!.filter((c) => !!c.named === named)}{#if some.length}<span class="small dim">{title}</span>{#each some as c}<button class="btn plain two" onclick={() => { close(); choose(c); }}><strong>{c.name}</strong><span class="small dim">{c.ad}{c.ma > 1 ? `, Multiple Attack ${c.ma}` : ''}</span></button>{/each}{/if}{/each}{/snippet}</Menu>{/if}{/snippet}
 {#if fight}
   <section class="fight"><div class="row"><Icon name="swords" /><strong class="grow">Round {fight.round}{#if sideUp}: {sideUp === 'party' ? 'the party' : 'the foes'}{#if rolls}<span class="small dim rolls">Rolled: {rolls}</span>{/if}{:else if nowId}: {app.doc.actors.find((a) => a.id === nowId)?.name}{:else if hush}: rolling…{:else if declaring}: declare{/if}</strong><button class="btn plain" onclick={end}>End</button><button class="btn main" disabled={hush} onclick={next}>{declaring ? 'Roll' : 'Next'}</button></div>
     {#if action && !hush}<p class="small dim">{declaring ? 'Choose the die each one uses, then all roll at once.' : 'Highest first. In a clash the lower roll loses its die, and a tie costs both.'}</p>{/if}</section>
@@ -213,15 +190,15 @@
 {:else}
 <section><div class="row"><h3 class="grow">Party</h3>{#if action}<Menu label="Bring in a character" title="From setting_builder's Party page" cls="btn plain" right bind:open={bringing}>{#snippet button()}Bring in…{/snippet}{#snippet children(close)}<span class="small dim">From the Party page</span>{#each sheets as s}<button class="btn plain two" onclick={() => { takeSheets([s]); close(); }}><strong>{s.name}</strong><span class="small dim">{tokenOf(app.doc.actors, s) ? 'Bring up to date' : `Level ${s.fields.level}`}</span></button>{/each}{#if sheets.length > 1}<button class="btn plain" onclick={() => { takeSheets(sheets); close(); }}>All of them</button>{/if}<button class="btn plain" onclick={() => { sheetPicker.click(); close(); }}>An exported character…</button>{/snippet}</Menu>{/if}<button class="btn" onclick={() => add('party', 'New hero')}><Icon name="plus" size={16} />Character</button></div>
   <ul>{#each party as a (a.id)}{@render card(a)}{:else}<p class="empty">Nobody yet. Add a character and a token lands on the map.</p>{/each}</ul></section>
-<section><div class="row"><h3 class="grow">Foes</h3>{#if foes.length > 1}<button class="btn plain small" onclick={() => { app.edit((d) => { d.actors = d.actors.filter((a) => a.side !== 'foe'); }); app.say('Foes cleared.', { label: 'Undo', run: () => app.undo() }); }}>Clear</button>{/if}</div>
+<section><div class="row"><h3 class="grow">Foes</h3>{#if foes.length > 1}<button class="btn plain small" onclick={() => { app.edit((d) => { d.actors = d.actors.filter((a) => a.side !== 'foe'); }); app.say('Foes cleared.', { label: 'Undo', run: () => app.undo() }); }}>Clear</button>{/if}{@render bestiary()}</div>
   <ul>{#each foes as a (a.id)}{@render card(a)}{/each}</ul></section>
 {/if}
-<section>{#if fight?.mode === 'each'}<h3>Foes join in</h3>{/if}
-  <form class="row" onsubmit={(e) => { e.preventDefault(); add('foe', foe.trim() || 'Goblin', Math.max(1, Math.min(20, many))); foe = ''; many = 1; }}><input class="many" type="number" min="1" max="20" aria-label="How many" bind:value={many} /><input aria-label="Kind of foe" placeholder="Goblin" bind:value={foe} />{#if counter}<input class={counter.type === 'dice' ? 'each' : 'many'} aria-label="{counter.label} each, a number or dice" title={counter.type === 'dice' ? 'Action Dice each, such as 4d6+1' : `${counter.label} each: a number, or dice such as 1d8`} placeholder={counter.type === 'dice' ? '1d6' : counter.label} bind:value={hp} />{/if}<button class="btn">Add</button></form></section>
+<section>{#if fight?.mode === 'each'}<div class="row"><h3 class="grow">Foes join in</h3>{@render bestiary()}</div>{/if}
+  <form class="row" onsubmit={(e) => { e.preventDefault(); add('foe', foe.trim() || 'Goblin', Math.max(1, Math.min(20, many))); foe = ''; many = 1; }}><input class="many" type="number" min="1" max="20" aria-label="How many" bind:value={many} /><input aria-label="Kind of foe" placeholder="Goblin" bind:value={foe} />{#if counter}<input class={counter.type === 'dice' ? 'each' : 'many'} aria-label="{counter.label} each, a number or dice" title={counter.type === 'dice' ? 'Action Dice each, such as 4d6+1' : `${counter.label} each: a number, or dice such as 1d8`} placeholder={counter.type === 'dice' ? ((action && creatureCalled(foe)?.ad) || '1d6') : counter.label} bind:value={hp} />{/if}<button class="btn" bind:this={adder}>Add</button></form></section>
 <input class="sr" type="file" multiple accept=".json" tabindex="-1" aria-hidden="true" data-testid="sheet-file" bind:this={sheetPicker} onchange={(e) => takeSheetFiles(e.currentTarget)} />
 <input class="sr" type="file" accept="image/*" tabindex="-1" aria-hidden="true" data-testid="token-file" bind:this={picker} onchange={(e) => picture(e.currentTarget)} />
 <div class="row wrap">
-  {#if !fight && action}<button class="btn" title="Encounter Initiative: everybody declares a die and all roll at once" disabled={!app.here.length} onclick={encounter}><Icon name="swords" size={17} />Start a fight</button>{:else if !fight}<Menu label="Start a fight" up>{#snippet button()}<Icon name="swords" size={17} />Start a fight{/snippet}{#snippet children(close)}<button class="btn plain two" onclick={() => { start('side'); close(); }}><strong>By side</strong><span class="small dim">One d6 for the party, one for the foes</span></button><button class="btn plain two" onclick={() => { start('each'); close(); }}><strong>One by one</strong><span class="small dim">Everyone on this map rolls initiative</span></button>{/snippet}</Menu>{/if}
+  {#if !fight && action}<button class="btn" title="Encounter Initiative: everybody declares a die and all roll at once" disabled={!app.facing.length} onclick={encounter}><Icon name="swords" size={17} />Start a fight</button>{:else if !fight}<Menu label="Start a fight" up>{#snippet button()}<Icon name="swords" size={17} />Start a fight{/snippet}{#snippet children(close)}<button class="btn plain two" onclick={() => { start('side'); close(); }}><strong>By side</strong><span class="small dim">One d6 for the party, one for the foes</span></button><button class="btn plain two" onclick={() => { start('each'); close(); }}><strong>One by one</strong><span class="small dim">Everyone on this map rolls initiative</span></button>{/snippet}</Menu>{/if}
   <button class="btn plain" onclick={() => (app.dialog = 'fields')}>Sheet fields…</button></div>
 
 <style>
