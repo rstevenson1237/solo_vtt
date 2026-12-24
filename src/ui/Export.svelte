@@ -1,13 +1,13 @@
 <script lang="ts">
   import { app } from '../lib/store.svelte';
   import { LOOKS } from '../lib/content';
-  import { mapBox } from '../lib/geo';
+  import { mapBox, seenBox } from '../lib/geo';
   import { toPng } from '../lib/draw';
   import { download, fileName } from '../lib/files';
   import Dialog from './Dialog.svelte';
   const map = $derived(app.map), hex = $derived(app.map.kind === 'hex');
-  let k = $state(70), grid = $state(true), keys = $state(true), tokens = $state(false), explored = $state(app.map.fog.on), look = $state(app.set.look), busy = $state(false);
-  const box = $derived(mapBox(map)), w = $derived(box ? Math.ceil((box[2] - box[0] + 2.4) * k) : 0), h = $derived(box ? Math.ceil((box[3] - box[1] + 2.4) * k) : 0);
+  let k = $state(70), grid = $state(true), keys = $state(true), tokens = $state(false), explored = $state(app.map.fog.on), look = $state(app.look.id), busy = $state(false);
+  const box = $derived((explored && seenBox(map)) || mapBox(map)), w = $derived(box ? Math.ceil((box[2] - box[0] + 2.4) * k) : 0), h = $derived(box ? Math.ceil((box[3] - box[1] + 2.4) * k) : 0);
   async function go() {
     busy = true;
     try {

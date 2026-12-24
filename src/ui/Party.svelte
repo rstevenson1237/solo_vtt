@@ -1,85 +1,117 @@
 <script lang="ts">
+  import type { Draft } from 'immer';
   import { app } from '../lib/store.svelte';
-  import { batchNames, COLOURS, nextLetter, uid, type Actor, type Pt } from '../lib/model';
+  import { batchNames, COLOURS, nextLetter, turnOrder, uid, type Actor, type Campaign, type Pt } from '../lib/model';
   import { parsePool, roll } from '../lib/dice';
-  import { hexAt, hexCentre } from '../lib/geo';
+  import { dist } from '../lib/geo';
+  import { nearestFloor, standing } from '../lib/walk';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import Notes from './Notes.svelte';
-  let open = $state(''), many = $state(1), foe = $state('');
+  let open = $state(''), many = $state(1), foe = $state(''), hp = $state('');
   const fight = $derived(app.doc.fight), party = $derived(app.doc.actors.filter((a) => a.side === 'party')), foes = $derived(app.doc.actors.filter((a) => a.side === 'foe'));
-  const inFight = $derived(app.here.filter((a) => a.init !== undefined));
-  const order = $derived(fight?.mode === 'each' ? [...inFight].filter((a) => !a.down).sort((a, b) => b.init! - a.init!) : []);
+  const order = $derived(fight?.mode === 'each' ? turnOrder(app.doc) : []), counter = $derived(app.doc.fields.find((f) => f.type === 'counter'));
+  const rolls = $derived(fight?.mode !== 'side' ? '' : (['party', 'foe'] as const).map((s) => { const n = app.here.find((a) => a.side === s)?.init; return n === undefined ? '' : `${s === 'party' ? 'party' : 'foes'} ${n}`; }).filter(Boolean).join(', '));
   const sideUp = $derived(!fight || fight.mode !== 'side' ? '' : fight.turn === 0 ? fight.first : fight.first === 'party' ? 'foe' : 'party');
-  const nowId = $derived(order.length ? order[fight!.turn % order.length]!.id : '');
+  const nowId = $derived(fight?.mode === 'each' ? (fight.who ?? '') : '');
   const set = (id: string, f: (a: Actor) => void, group = '') => app.edit((d) => f(d.actors.find((a) => a.id === id) as Actor), group);
   $effect(() => { if (app.actorId) open = app.actorId; });
-  function spot(n: number): Pt {
-    const v = app.view, c: Pt = [(app.size.w / 2 - v.x) / v.k, (app.size.h / 2 - v.y) / v.k], lead = app.here.find((a) => a.side === 'party'), b = lead ? [lead.x, lead.y] as Pt : c;
-    const at = (i: number): Pt => { if (app.map.kind === 'hex') { const h = hexAt(b[0], b[1]); return hexCentre(h[0] + (i % 3), h[1] + Math.floor(i / 3)); } return [Math.floor(b[0]) + .5 + (i % 3), Math.floor(b[1]) + .5 + Math.floor(i / 3)]; };
-    for (let i = n; i < n + 60; i++) { const p = at(i); if (!app.here.some((a) => Math.hypot(a.x - p[0], a.y - p[1]) < .3)) return p; }
-    return c;
+  /** Where newcomers turn up: heroes by the party, foes a few steps off, always on floor that has been found. */
+  function spots(side: 'party' | 'foe', n: number): Pt[] {
+    const v = app.view, lead = app.here.find((a) => a.side === 'party'), mid: Pt = [(app.size.w / 2 - v.x) / v.k, (app.size.h / 2 - v.y) / v.k];
+    const from = nearestFloor(app.map, lead ? [lead.x, lead.y] : mid);
+    if (app.map.kind === 'hex') { const next = lead && side === 'foe' ? [from[0] + 1.5, from[1] + Math.sqrt(3) / 2] as Pt : from, near = app.here.filter((a) => dist([a.x, a.y], next) < 1).length; return standing(app.map, next, near + n, []).slice(-n); }
+    return standing(app.map, from, n, app.here.map((a) => [a.x, a.y] as Pt), { far: side === 'foe' && lead ? 3 : 0, seenOnly: true });
   }
   function add(side: 'party' | 'foe', name: string, count = 1) {
     const all = app.doc.actors, fields = Object.fromEntries(app.doc.fields.map((f) => [f.id, f.type === 'counter' ? `${f.start}/${f.start}` : f.start]));
     const letters = all.map((a) => a.letter), made: Actor[] = [], colour = side === 'foe' ? COLOURS[0]! : COLOURS.slice(1).find((c) => !all.some((a) => a.color === c)) ?? COLOURS[1]!;
+    const each = hp.trim(), dice = parsePool(each);
     for (const n of batchNames(name, count, all.map((a) => a.name))) {
       const num = /(\d+)$/.exec(n)?.[1] ?? '', first = name[0]!.toUpperCase(), want = side === 'foe' ? first + num : first;
       const letter = letters.includes(want) ? nextLetter(letters) : want; letters.push(letter);
-      made.push({ id: uid(), name: n, letter, color: colour, side, fields: { ...fields }, note: '', x: 0, y: 0, ...(fight ? { init: joining(side) } : {}) });
+      made.push({ id: uid(), name: n, letter, color: colour, side, fields: { ...fields, ...(side === 'foe' && counter && each ? full(dice ? Math.max(1, roll(dice).total) : +each || 1) : {}) }, note: '', x: 0, y: 0, ...(fight ? { init: joining(side) } : {}) });
     }
     app.edit((d) => { d.actors.push(...made); }, 'add-actors');
-    made.forEach((a, i) => app.place(a.id, spot(side === 'foe' ? 3 + i : i), undefined, 'add-actors'));
-    app.endGroup(); if (count === 1) { open = made[0]!.id; app.actorId = made[0]!.id; app.selected = []; app.tool = 'select'; }
+    const at = spots(side, made.length);
+    made.forEach((a, i) => app.place(a.id, at[i]!, undefined, 'add-actors', true));
+    app.endGroup(); if (count === 1) { open = made[0]!.id; app.actorId = made[0]!.id; app.selected = []; app.tool = 'select'; if (side === 'party') setTimeout(() => { const el = document.getElementById(`who-${made[0]!.id}`) as HTMLInputElement | null; el?.focus(); el?.select(); }, 30); }
+  }
+  const full = (n: number) => ({ [counter!.id]: `${n}/${n}` });
+  /** A new name brings new letters, unless they were typed by hand. */
+  function rename(a: Actor, v: string) {
+    if (!v || v === a.name) return;
+    const taken = app.doc.actors.filter((x) => x.id !== a.id).map((x) => x.letter), num = /(\d+)$/.exec(v)?.[1] ?? '', first = v[0]!.toUpperCase(), two = first + (v[1] ?? '');
+    set(a.id, (x) => { x.name = v; if (!x.ownLetter) x.letter = [first + num, two].find((l) => !taken.includes(l)) ?? nextLetter(taken); });
   }
   /** Somebody who turns up mid-fight: their side's roll, or a roll of their own. */
   const d6 = () => roll({ dice: [6], bonus: 0, mode: 'sum', edge: '' }).total;
   const joining = (side: string) => (fight?.mode === 'side' && app.here.find((a) => a.side === side)?.init) || d6();
+  /** One d6 a side, again until they differ. */
+  function sides(d: Draft<Campaign>) {
+    let p = 0, f = 0; while (p === f) { p = d6(); f = d6(); }
+    for (const a of d.actors) if (a.mapId === d.mapId) a.init = a.side === 'party' ? p : f;
+    d.fight!.first = p > f ? 'party' : 'foe';
+    return `Party ${p}, foes ${f}. ${p > f ? 'The party goes' : 'The foes go'} first.`;
+  }
   function start(mode: 'side' | 'each') {
     const line: string[] = [];
     app.edit((d) => {
       const here = d.actors.filter((a) => a.mapId === d.mapId);
-      if (mode === 'side') { let p = 0, f = 0; while (p === f) { p = d6(); f = d6(); } for (const a of here) a.init = a.side === 'party' ? p : f; d.fight = { mode, round: 1, turn: 0, first: p > f ? 'party' : 'foe' }; line.push(`Party ${p}, foes ${f}. ${p > f ? 'The party' : 'The foes'} go first.`); }
-      else { const id = d.fields.find((x) => /init/i.test(x.label))?.id ?? ''; for (const a of here) { a.init = roll(parsePool(a.fields[id] ?? '') ?? { dice: [6], bonus: 0, mode: 'sum', edge: '' }).total; line.push(`${a.name} ${a.init}`); } d.fight = { mode, round: 1, turn: 0 }; }
+      if (mode === 'side') { d.fight = { mode, round: 1, turn: 0 }; line.push(sides(d)); }
+      else { const id = d.fields.find((x) => /init/i.test(x.label))?.id ?? ''; for (const a of here) { a.init = roll(parsePool(a.fields[id] ?? '') ?? { dice: [6], bonus: 0, mode: 'sum', edge: '' }).total; line.push(`${a.name} ${a.init}`); } d.fight = { mode, round: 1, turn: 0, who: turnOrder(d as Campaign).find((a) => !a.down)?.id }; }
     });
     app.log('fight', 'Initiative', line.join(', '));
   }
+  /** On to the next one standing; past the end a new round begins. */
+  function advance(d: Draft<Campaign>) {
+    const f = d.fight!, all = turnOrder(d as Campaign), at = all.findIndex((a) => a.id === f.who);
+    for (let i = 1; i <= all.length; i++) { const n = at + i, a = all[n % all.length]!; if (!a.down) { if (n >= all.length) f.round++; f.who = a.id; return; } }
+  }
   function next() {
-    app.edit((d) => { const f = d.fight!; f.turn++; if (f.turn >= (f.mode === 'side' ? 2 : Math.max(1, order.length))) { f.turn = 0; f.round++; } });
+    let said = '';
+    app.edit((d) => {
+      const f = d.fight!;
+      if (f.mode === 'side') { f.turn++; if (f.turn >= 2) { f.turn = 0; f.round++; said = sides(d); } return; }
+      advance(d);
+    });
+    if (said) app.log('fight', `Round ${app.doc.fight!.round}`, said);
     const a = app.doc.actors.find((x) => x.id === nowId); if (a) app.lookAt(a.x, a.y);
   }
   function end() { const r = fight!.round; app.edit((d) => { delete d.fight; for (const a of d.actors) delete a.init; }); app.log('fight', 'The fight ends', `After ${r} ${r === 1 ? 'round' : 'rounds'}.`); }
-  function bump(a: Actor, id: string, by: number) { const [now, max] = (a.fields[id] ?? '0').split('/'); set(a.id, (x) => { x.fields[id] = `${(+now! || 0) + by}${max !== undefined ? `/${max}` : ''}`; }, `bump-${a.id}`); }
+  function bump(a: Actor, id: string, by: number) { const [now, max] = (a.fields[id] ?? '0').split('/'); set(a.id, (x) => { x.fields[id] = `${(+now! || 0) + by}${max !== undefined ? `/${max}` : ''}`; fell(x, id); }, `bump-${a.id}`); }
+  /** The first counter is what keeps somebody up: at nothing they go down, above it they are up again. */
+  const fell = (x: Actor, id: string) => { if (id === counter?.id) { const n = parseInt(x.fields[id] ?? '', 10); if (!isNaN(n)) x.down = n <= 0; } };
   function rollField(a: Actor, label: string, text: string) { const p = parsePool(text); if (p) app.rollPool(p, `${a.name}, ${label}`); else app.say(`“${text}” is not dice. Try d20+1.`); }
-  function remove(a: Actor) { app.edit((d) => { d.actors = d.actors.filter((x) => x.id !== a.id); }); if (app.actorId === a.id) app.actorId = ''; app.say(`${a.name} removed.`, { label: 'Undo', run: () => app.undo() }); }
+  function remove(a: Actor) { app.edit((d) => { if (d.fight?.who === a.id) advance(d); d.actors = d.actors.filter((x) => x.id !== a.id); }); if (app.actorId === a.id) app.actorId = ''; app.say(`${a.name} removed.`, { label: 'Undo', run: () => app.undo() }); }
 </script>
 
 {#snippet card(a: Actor)}
   <li class:open={open === a.id} class:now={a.id === nowId} class:down={a.down}>
     <div class="line"><button class="who" aria-expanded={open === a.id} onclick={() => { open = open === a.id ? '' : a.id; if (open && a.mapId === app.map.id) { app.tool = 'select'; app.selected = []; app.actorId = a.id; app.lookAt(a.x, a.y); } }}>
-      <span class="disc" class:sq={a.side === 'foe'} style:background={a.color}>{a.letter}</span><span class="cut name">{a.name}</span></button>
+      <span class="disc" class:sq={a.side === 'foe'} style:background-color={a.color}>{a.letter}</span><span class="cut name">{a.name}</span></button>
       {#if fight?.mode === 'each' && a.init !== undefined}<span class="num dim small" title="Initiative">{a.init}</span>{/if}
       {#each app.doc.fields.filter((f) => f.type === 'counter').slice(0, 1) as f}<span class="hp num" title={f.label}><button class="icon tight" aria-label="{f.label} down for {a.name}" onclick={() => bump(a, f.id, -1)}><Icon name="minus" size={14} /></button><b>{a.fields[f.id] ?? '–'}</b><button class="icon tight" aria-label="{f.label} up for {a.name}" onclick={() => bump(a, f.id, 1)}><Icon name="plus" size={14} /></button></span>{/each}
     </div>
     {#if open === a.id}
       <div class="in">
-        <div class="row"><input aria-label="Name" value={a.name} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) set(a.id, (x) => { x.name = v; }); }} /><input class="let" aria-label="Letters on the token" title="Letters on the token" maxlength="3" value={a.letter} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) set(a.id, (x) => { x.letter = v; }); }} /></div>
+        <div class="row"><input id="who-{a.id}" aria-label="Name" value={a.name} onchange={(e) => rename(a, e.currentTarget.value.trim())} /><input class="let" aria-label="Letters on the token" title="Letters on the token" maxlength="3" value={a.letter} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) set(a.id, (x) => { x.letter = v; x.ownLetter = true; }); }} /></div>
         <div class="fields">{#each app.doc.fields as f (f.id)}
-          <label class="field"><span>{f.label}</span><span class="row tightrow"><input value={a.fields[f.id] ?? ''} onchange={(e) => { const v = e.currentTarget.value; set(a.id, (x) => { x.fields[f.id] = v; }); }} />{#if f.type === 'roll'}<button class="icon" aria-label="Roll {f.label} for {a.name}" title="Roll it" onclick={() => rollField(a, f.label, a.fields[f.id] ?? '')}><Icon name="dice" /></button>{/if}</span></label>
+          <label class="field"><span>{f.label}</span><span class="row tightrow"><input value={a.fields[f.id] ?? ''} onchange={(e) => { const v = e.currentTarget.value; set(a.id, (x) => { x.fields[f.id] = v; fell(x, f.id); }); }} />{#if f.type === 'roll'}<button class="icon" aria-label="Roll {f.label} for {a.name}" title="Roll it" onclick={() => rollField(a, f.label, a.fields[f.id] ?? '')}><Icon name="dice" /></button>{/if}</span></label>
         {/each}</div>
         <Notes value={a.note} label="Notes on {a.name}" placeholder="Gear, spells, wounds…" save={(v) => set(a.id, (x) => { x.note = v; }, `anote-${a.id}`)} />
         <div class="row wrap"><span class="colours" role="group" aria-label="Colour">{#each COLOURS as c, i}<button class="col" aria-label="Colour {i + 1}" aria-pressed={a.color === c} style:background={c} onclick={() => set(a.id, (x) => { x.color = c; })}></button>{/each}</span>
           <label class="check"><input type="checkbox" checked={!!a.down} onchange={(e) => { const v = e.currentTarget.checked; set(a.id, (x) => { x.down = v; }); }} />Down</label></div>
-        <div class="row">{#if a.mapId !== app.map.id}<button class="btn" onclick={() => app.place(a.id, spot(0))}>Place on this map</button>{/if}<span class="grow"></span><button class="icon" title="Remove" aria-label="Remove {a.name}" onclick={() => remove(a)}><Icon name="trash" size={17} /></button></div>
+        <div class="row">{#if a.mapId !== app.map.id}<button class="btn" onclick={() => { app.selected = []; app.tool = 'select'; app.place(a.id, spots(a.side, 1)[0]!); }}>Place on this map</button>{/if}<span class="grow"></span><button class="icon" title="Remove" aria-label="Remove {a.name}" onclick={() => remove(a)}><Icon name="trash" size={17} /></button></div>
       </div>
     {/if}
   </li>
 {/snippet}
 
 {#if fight}
-  <section class="fight"><div class="row"><Icon name="swords" /><strong class="grow">Round {fight.round}{#if sideUp}: {sideUp === 'party' ? 'the party' : 'the foes'}{:else if nowId}: {app.doc.actors.find((a) => a.id === nowId)?.name}{/if}</strong><button class="btn plain" onclick={end}>End</button><button class="btn main" onclick={next}>Next</button></div></section>
+  <section class="fight"><div class="row"><Icon name="swords" /><strong class="grow">Round {fight.round}{#if sideUp}: {sideUp === 'party' ? 'the party' : 'the foes'}{#if rolls}<span class="small dim rolls">Rolled: {rolls}</span>{/if}{:else if nowId}: {app.doc.actors.find((a) => a.id === nowId)?.name}{/if}</strong><button class="btn plain" onclick={end}>End</button><button class="btn main" onclick={next}>Next</button></div></section>
 {/if}
-{#if fight?.mode === 'each'}<section><h3>In order</h3><ul>{#each [...order, ...inFight.filter((a) => a.down)] as a (a.id)}{@render card(a)}{/each}</ul></section>
+{#if fight?.mode === 'each'}<section><h3>In order</h3><ul>{#each order as a (a.id)}{@render card(a)}{/each}</ul></section>
 {:else}
 <section><div class="row"><h3 class="grow">Party</h3><button class="btn" onclick={() => add('party', 'New hero')}><Icon name="plus" size={16} />Character</button></div>
   <ul>{#each party as a (a.id)}{@render card(a)}{:else}<p class="empty">Nobody yet. Add a character and a token lands on the map.</p>{/each}</ul></section>
@@ -87,7 +119,7 @@
   <ul>{#each foes as a (a.id)}{@render card(a)}{/each}</ul></section>
 {/if}
 <section>{#if fight?.mode === 'each'}<h3>Foes join in</h3>{/if}
-  <form class="row" onsubmit={(e) => { e.preventDefault(); add('foe', foe.trim() || 'Goblin', Math.max(1, Math.min(20, many))); foe = ''; many = 1; }}><input class="many" type="number" min="1" max="20" aria-label="How many" bind:value={many} /><input aria-label="Kind of foe" placeholder="Goblin" bind:value={foe} /><button class="btn">Add</button></form></section>
+  <form class="row" onsubmit={(e) => { e.preventDefault(); add('foe', foe.trim() || 'Goblin', Math.max(1, Math.min(20, many))); foe = ''; many = 1; }}><input class="many" type="number" min="1" max="20" aria-label="How many" bind:value={many} /><input aria-label="Kind of foe" placeholder="Goblin" bind:value={foe} />{#if counter}<input class="many" aria-label="{counter.label} each, a number or dice" title="{counter.label} each: a number, or dice such as 1d8" placeholder={counter.label} bind:value={hp} />{/if}<button class="btn">Add</button></form></section>
 <div class="row wrap">
   {#if !fight}<Menu label="Start a fight" up>{#snippet button()}<Icon name="swords" size={17} />Start a fight{/snippet}{#snippet children(close)}<button class="btn plain two" onclick={() => { start('side'); close(); }}><strong>By side</strong><span class="small dim">One d6 for the party, one for the foes</span></button><button class="btn plain two" onclick={() => { start('each'); close(); }}><strong>One by one</strong><span class="small dim">Everyone on this map rolls initiative</span></button>{/snippet}</Menu>{/if}
   <button class="btn plain" onclick={() => (app.dialog = 'fields')}>Sheet fields…</button></div>
@@ -99,5 +131,5 @@
   .hp { display: inline-flex; align-items: center; } .hp b { min-width: 2.3rem; text-align: center; font-weight: 600; } .in { display: grid; gap: 9px; padding: 2px 0 12px; }
   .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .tightrow { gap: 2px; } .let { width: 62px; text-align: center; } .many { width: 60px; }
   .colours { display: inline-flex; gap: 5px; } .col { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--inset); } .col[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--text); }
-  .fight { background: var(--inset); margin: -12px -12px 0; padding: 10px 12px; border-bottom: 1px solid var(--line); } .two { display: grid; justify-items: start; padding: 6px 10px; height: auto; white-space: normal; text-align: left; font-weight: 400; gap: 0; }
+  .fight { background: var(--inset); margin: -12px -12px 0; padding: 10px 12px; border-bottom: 1px solid var(--line); } .two { display: grid; justify-items: start; padding: 6px 10px; height: auto; white-space: normal; text-align: left; font-weight: 400; gap: 0; justify-content: start; } .rolls { display: block; font-weight: 400; }
 </style>

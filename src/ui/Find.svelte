@@ -16,10 +16,10 @@
     ...app.doc.actors.map((a) => ({ icon: 'party', label: a.name, what: a.side === 'party' ? 'Party' : 'Foe', run: () => { app.show('party'); app.actorId = a.id; if (a.mapId === app.map.id) app.lookAt(a.x, a.y); } })),
     ...app.doc.tables.map((t) => ({ icon: 'table', label: `Roll ${t.name}`, what: 'Table', run: () => { const r = app.rollOn(t.id); app.show('journal'); app.say(r); } })),
     ...app.doc.maps.filter((m) => m.id !== app.map.id).map((m) => ({ icon: 'map', label: m.name, what: 'Map', run: () => app.goTo(m.id) })),
-    { icon: 'wand', label: 'Generate a map', what: 'Do', run: () => (app.dialog = 'generate') }, { icon: 'export', label: 'Save as a picture', what: 'Do', run: () => (app.dialog = 'export') }, { icon: 'export', label: 'Download a backup', what: 'Do', run: backup },
+    { icon: 'wand', label: 'Generate a map', what: 'Do', run: () => (app.dialog = 'generate') }, { icon: 'undo', label: 'Undo', what: 'Do', run: () => app.undo() }, { icon: 'redo', label: 'Redo', what: 'Do', run: () => app.redo() }, { icon: 'image', label: 'Save as a picture', what: 'Do', run: () => (app.dialog = 'export') }, { icon: 'export', label: 'Download a backup', what: 'Do', run: backup },
     { icon: 'fit', label: 'Show the whole map', what: 'Do', run: () => app.fit() }, { icon: 'eye', label: app.map.fog.on ? 'Show everything, explored or not' : 'Hide what is not explored', what: 'Do', run: () => app.editMap((m) => { m.fog.on = !m.fog.on; }) },
     { icon: 'help', label: 'Shortcuts and help', what: 'Do', run: () => (app.dialog = 'help') }, { icon: 'file', label: 'New or open campaign', what: 'Do', run: () => (app.dialog = 'start') },
-    ...(hex ? [...TERRAIN.values()].map((t) => ({ icon: 'terrain', label: t.label, what: 'Terrain', run: () => { app.terrainPicked(t.id); app.pick('terrain'); } })) : SYMBOLS.map((s) => ({ icon: 'symbol', label: s.label, what: 'Symbol', run: () => { app.set.symbol = s.id; app.pick('symbol'); } }))),
+    ...(hex ? [...TERRAIN.values()].map((t) => ({ icon: 'terrain', label: t.label, what: 'Terrain', run: () => { app.terrainPicked(t.id); app.pick('terrain'); } })) : SYMBOLS.map((s) => ({ icon: 'symbol', label: s.label, what: 'Symbol', run: () => { app.pickSymbol(s.id); app.pick('symbol'); } }))),
     ...(hex ? SITES.map((s) => ({ icon: 'site', label: s.label, what: 'Site', run: () => { app.set.site = s.id; app.pick('site'); } })) : []),
   ];
   const hits = $derived.by(() => {

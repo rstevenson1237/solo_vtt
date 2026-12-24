@@ -1,16 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app } from '../lib/store.svelte';
-  import { paint, drawDoor, type View } from '../lib/draw';
+  import { paint, drawDoor, isSeen, picture, type View } from '../lib/draw';
   import {
-    band, boxOf, dist, doorsAlong, doorSpot, hexAt, hexCentre, hexCorners, hexDistance, hexKey, hexesWithin, inRing, itemBox,
+    band, boxOf, dist, floorOf, inFloor, doorsAlong, doorSpot, hexAt, hexCentre, hexCorners, hexDistance, hexKey, hexesWithin, inRing, itemBox,
     lineDistance, mapBox, seenBox, moveItem, rect, roughen, round, seenFrom, type Box,
   } from '../lib/geo';
+  import { stepTo } from '../lib/walk';
+  import { doorKind } from '../lib/content';
   import { nextKey, uid, type Item, type Pt, type Shape } from '../lib/model';
 
   let canvas: HTMLCanvasElement, host: HTMLDivElement, input = $state<HTMLInputElement>();
   let hover = $state.raw<Pt | null>(null), alt = $state(false), space = $state(false), panning = $state(false);
-  let draft = $state.raw<{ kind: 'box' | 'brush' | 'run' | 'bend' | 'measure' | 'marquee'; pts: Pt[] } | null>(null);
+  let draft = $state.raw<{ kind: 'box' | 'brush' | 'path' | 'run' | 'bend' | 'measure' | 'marquee'; pts: Pt[] } | null>(null);
   let ghost = $state.raw<{ id: string; at: Pt; from: Pt } | null>(null);
   let typing = $state.raw<{ at: Pt; text: string; id?: string } | null>(null);
   let pics = $state(0);
@@ -37,8 +39,11 @@
   const clean = (pts: Pt[]) => pts.filter((p, i) => !i || dist(p, pts[i - 1]!) > 0.01);
 
   // ---- finding what is under the pointer ----
+  /** Ground the party has not found: nothing on it can be picked, or a stray click would give it away. */
+  const dark = (p: Pt) => map.fog.on && !app.peek && !isSeen(map, p[0], p[1]);
   function hit(p: Pt, floors = true): Item | undefined {
-    const near = Math.max(0.12, (touch ? 16 : 7) / app.view.k), list = [...map.items].reverse();
+    if (dark(p)) return undefined;
+    const near = Math.max(0.12, (touch ? 16 : 7) / app.view.k), list = map.items.filter((i) => 'pts' in i || !dark([i.x, i.y])).reverse();
     const rank = ['key', 'text', 'door', 'symbol', 'pen', 'road', 'river', 'wall'];
     for (const t of rank) {
       const found = list.find((i) => i.t === t && ('pts' in i ? lineDistance(i.pts, p[0], p[1]) < near
@@ -48,7 +53,7 @@
     }
     return floors ? list.find((i) => i.t === 'shape' && inRing(i.pts, p[0], p[1])) : undefined;
   }
-  const hitToken = (p: Pt) => [...app.here].reverse().find((a) => dist([a.x, a.y], p) < Math.max(0.45, (touch ? 18 : 0) / app.view.k));
+  const hitToken = (p: Pt) => [...app.here].reverse().find((a) => (a.side === 'party' || !dark([a.x, a.y])) && dist([a.x, a.y], p) < Math.max(0.45, (touch ? 18 : 0) / app.view.k));
   const single = $derived(app.items.length === 1 ? app.items[0] : undefined);
   /** Handles for the one selected thing: corners and sides of a room, or the points of a line. */
   const handles = $derived.by((): Pt[] => {
@@ -82,6 +87,7 @@
     const s = at(e), w = toWorld(...s);
     pointers.set(e.pointerId, s);
     if (pointers.size === 2) { // two fingers always move the map; forget what the first finger began
+      if (stroke.size) { app.undo(); stroke = new Set(); } // the first finger had begun to paint
       cancel(); const [a, b] = [...pointers.values()] as [Pt, Pt]; pinch = dist(a, b); act = 'pinch'; return;
     }
     if (pointers.size > 2) return;
@@ -93,7 +99,7 @@
     const t = app.tool; act = t; bendAcross = null; stroke = new Set();
     if (t === 'select') {
       handle = handles.findIndex((h) => dist(h, w) * app.view.k < (touch ? 22 : 9));
-      if (handle >= 0) { act = 'handle'; orig = [single!]; return; }
+      if (handle >= 0) { act = 'handle'; const r = single!; orig = [r, ...(r.t === 'shape' ? map.items.filter((i) => i.t === 'door' && lineDistance(r.pts, i.x, i.y, true) < 0.15) : [])]; return; }
       const a = hitToken(w);
       if (a) { act = 'token'; app.selected = []; app.actorId = a.id; ghost = { id: a.id, at: [a.x, a.y], from: [a.x, a.y] }; return; }
       const i = hit(w);
@@ -105,7 +111,7 @@
         app.actorId = '';
         if (floor && !was) { act = 'pick'; orig = [i]; panning = true; return; }
         if (!was) app.selected = [i.id];
-        act = 'move'; orig = carried(app.items); return;
+        act = 'move'; orig = carried(app.items); crowd = app.here.filter((a) => orig.some((r) => r.t === 'shape' && !r.cut && r.form !== 'corridor' && inRing(r.pts, a.x, a.y))).map((a) => ({ id: a.id, x: a.x, y: a.y })); return;
       }
       const im = map.image;
       if (im && !im.locked && w[0] > im.x && w[0] < im.x + im.w && w[1] > im.y && w[1] < im.y + im.h) { act = 'image'; imageFrom = [im.x, im.y]; return; }
@@ -117,12 +123,14 @@
     else if (t === 'terrain' || t === 'fog' || (t === 'erase' && hex)) paintAt(w);
     else if (t === 'measure') { if (draft?.kind === 'measure' && draft.pts.length > 1) draft = { kind: 'measure', pts: [...draft.pts, middle(w)] }; else draft = { kind: 'measure', pts: [middle(w), middle(w)] }; }
   }
-  let imageFrom: Pt = [0, 0];
+  let imageFrom: Pt = [0, 0], crowd: { id: string; x: number; y: number }[] = [];
   /** What moves with the selection: a room takes along what stands in it and the doors in its walls. */
   function carried(sel: Item[]): Item[] {
     const rooms = sel.filter((i): i is Shape => i.t === 'shape' && !i.cut && i.form !== 'corridor');
     const more = map.items.filter((i) => !sel.includes(i) && !('pts' in i) && rooms.some((r) => inRing(r.pts, i.x, i.y) || (i.t === 'door' && lineDistance(r.pts, i.x, i.y, true) < 0.15)));
-    return [...sel, ...more];
+    // Rock dug out of it, walls and drawings that lie wholly inside.
+    const lines = map.items.filter((i) => !sel.includes(i) && 'pts' in i && (i.t !== 'shape' || i.cut) && rooms.some((r) => i.pts.every((p) => inRing(r.pts, p[0], p[1]) || lineDistance(r.pts, p[0], p[1], true) < 0.02)));
+    return [...sel, ...more, ...lines];
   }
   function onpointermove(e: PointerEvent) {
     const s = at(e), w = toWorld(...s); alt = e.altKey;
@@ -142,6 +150,13 @@
     if (act === 'handle') { pull(w); return; }
     if (act === 'image') { const f = imageFrom, d0 = down.w; app.editMap((m) => { m.image!.x = f[0] + w[0] - d0[0]; m.image!.y = f[1] + w[1] - d0[1]; }, 'image'); return; }
     if (act === 'terrain' || act === 'fog' || (act === 'erase' && hex)) { paintAt(w); return; }
+    if (act === 'wall' || act === 'road' || act === 'river') {
+      if (draft?.kind === 'run') return;
+      if (act === 'wall') { draft = { kind: 'path', pts: [corner(down.w), corner(w)] }; return; }
+      const next = middle(w), pts = draft?.kind === 'path' ? draft.pts : [middle(down.w)];
+      if (dist(pts[pts.length - 1]!, next) > 0.1) draft = { kind: 'path', pts: pts.length > 1 && dist(pts[pts.length - 2]!, next) < 0.1 ? pts.slice(0, -1) : [...pts, next] };
+      return;
+    }
     if (act === 'corridor') {
       const a = inLane(down.w), b = inLane(w);
       if (bendAcross === null && dist(a, b) >= 1) bendAcross = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
@@ -163,7 +178,7 @@
     const was = act; act = ''; down = null; panning = false;
     if (was === 'pan') { if (!moved && app.tool === 'select') { app.selected = []; app.actorId = ''; } return; }
     if (was === 'pick') { if (!moved) app.selected = [orig[0]!.id]; return; }
-    if (was === 'token' && ghost) { const g = ghost; ghost = null; if (moved) app.place(g.id, g.at, g.from); else if (twice) app.show('party'); return; }
+    if (was === 'token' && ghost) { const g = ghost; ghost = null; if (moved) app.walk(g.id, g.at); else if (twice) app.show('party'); return; }
     if (was === 'move' || was === 'handle' || was === 'image') { app.endGroup(); if (twice && single) openItem(single); return; }
     if (was === 'marquee' && draft) {
       const b = boxOf(draft.pts); draft = null;
@@ -186,27 +201,29 @@
       if (b[0] - a[0] > 0.1 && b[1] - a[1] > 0.1) shape(app.set.sides ? { form: app.set.sides === 1 ? 'round' : 'poly', pts: round(a, b, app.set.sides) } : { form: 'rect', pts: rect(a, b) });
     } else if (tool === 'erase' && !hex && d) {
       draft = null;
-      if (!moved) { const t = hitToken(w), i = hit(w); if (t) app.edit((x) => { delete x.actors.find((a) => a.id === t.id)!.mapId; }); else if (i) app.editMap((m) => { m.items = m.items.filter((x) => x.id !== i.id); }); }
+      if (!moved) { const t = hitToken(w), i = hit(w); if (t) app.edit((x) => { delete x.actors.find((a) => a.id === t.id)!.mapId; }); else if (i) take([i]); }
       else if (d.kind === 'brush') shape({ form: 'cave', pts: roughen(band(d.pts, app.set.brush, true)) });
       else { const [a, b] = boxFrom(d.pts[0]!, d.pts[1]!); shape({ form: 'rect', pts: rect(a, b) }); }
     } else if (tool === 'cave' && d) { draft = null; shape({ form: 'cave', pts: roughen(band(d.pts, app.set.brush, true)) }); }
     else if (tool === 'pen' && d) { draft = null; if (d.pts.length > 1) app.add({ id: uid(), t: 'pen', pts: d.pts }); }
     else if (tool === 'corridor' && d?.kind === 'bend') { draft = null; const line = clean(d.pts); shape({ form: 'corridor', line, w: app.set.width, pts: band(line, app.set.width) }); }
+    else if (d?.kind === 'path') { draft = null; const pts = clean(d.pts); if (pts.length > 1) app.add({ id: uid(), t: tool as 'wall', pts }); }
     else if (tool === 'corridor' || tool === 'wall' || tool === 'road' || tool === 'river' || (tool === 'room' && app.set.sides < 0)) {
       const p = tool === 'corridor' ? inLane(w) : tool === 'road' || tool === 'river' ? middle(w) : corner(w);
       if (d?.kind !== 'run') { draft = { kind: 'run', pts: [p] }; return; }
       const closes = tool === 'room' && d.pts.length > 2 && dist(p, d.pts[0]!) < 0.01;
       if (twice || closes) finishRun(cut); else draft = { kind: 'run', pts: [...d.pts, p] };
-    } else if (tool === 'door') { const s = doorSpot(map, w[0], w[1]), old = map.items.find((i) => i.t === 'door' && dist([i.x, i.y], [s.x, s.y]) < 0.3);
+    } else if (tool === 'door') { const { ok, ...s } = doorSpot(map, w[0], w[1]); if (!ok) { app.say('A door needs a wall or a passage. Point nearer to one.'); return; } const old = map.items.find((i) => i.t === 'door' && dist([i.x, i.y], [s.x, s.y]) < 0.3);
       if (old) app.editMap((m) => { const o = m.items.find((i) => i.id === old.id); if (o?.t === 'door') o.kind = app.set.door; }); else app.add({ id: uid(), t: 'door', ...s, kind: app.set.door, w: 1 });
     } else if (tool === 'symbol') { const p = middle(w); app.add({ id: uid(), t: 'symbol', kind: app.set.symbol, x: p[0], y: p[1], a: app.set.symbolAngle, s: 1 }); }
     else if (tool === 'site') { const k = hexKey(hexAt(w[0], w[1])); app.editMap((m) => { const h = (m.hexes[k] ??= {}); if (h.c === app.set.site) delete h.c; else h.c = app.set.site; if (!h.c && !h.t) delete m.hexes[k]; }); }
     else if (tool === 'key') {
       const old = hit(w, false);
       if (old?.t === 'key') { app.selected = [old.id]; openItem(old); return; }
-      const p = hex ? hexCentre(...hexAt(w[0], w[1])) : middle(w), id = uid();
-      app.add({ id, t: 'key', n: nextKey(map), name: '', note: '', x: p[0], y: p[1] }); app.selected = [id];
-      if (innerWidth >= 720) { app.show('keys'); app.focusKey = id; }
+      const h = hexCentre(...hexAt(w[0], w[1])), p: Pt = hex ? [h[0], h[1] + 0.58] : middle(w), id = uid(), n = nextKey(map);
+      app.add({ id, t: 'key', n, name: '', note: '', x: p[0], y: p[1] }); app.selected = [id];
+      const write = () => { app.show('keys'); app.focusKey = id; };
+      if (innerWidth >= 720) write(); else app.say(`Key ${n} is on the map.`, { label: 'Write notes', run: write });
     } else if (tool === 'text') typing = { at: unit ? middle(w) : w, text: '' };
     else if (tool === 'fog' && !moved) revealRoom(from, cut);
     else if (tool === 'measure' && d && !moved && d.pts.length === 2 && dist(d.pts[0]!, d.pts[1]!) < 0.01) draft = null;
@@ -227,10 +244,14 @@
   function drag(w: Pt) {
     const from = down!.w, one = orig.length === 1 ? orig[0]! : undefined;
     let dx = w[0] - from[0], dy = w[1] - from[1];
-    if (one?.t === 'door') { const s = doorSpot(map, w[0], w[1]); app.editMap((m) => { const i = m.items.find((x) => x.id === one.id); if (i?.t === 'door') Object.assign(i, s); }, 'move'); return; }
+    if (one?.t === 'door') { const { ok, ...s } = doorSpot({ ...map, items: map.items.filter((i) => i.id !== one.id) }, w[0], w[1]); if (ok) app.editMap((m) => { const i = m.items.find((x) => x.id === one.id); if (i?.t === 'door') Object.assign(i, s); }, 'move'); return; }
     if (one && !('pts' in one)) { const p = alt ? w : middle([one.x + dx, one.y + dy]); dx = p[0] - one.x; dy = p[1] - one.y; }
     else if (unit && !alt) { dx = Math.round(dx / unit) * unit; dy = Math.round(dy / unit) * unit; }
-    app.editMap((m) => { for (const o of orig) { const n = m.items.findIndex((x) => x.id === o.id); if (n < 0) continue; const c = structuredClone(o); moveItem(c, dx, dy); m.items[n] = c; } }, 'move');
+    app.edit((d) => {
+      const m = d.maps.find((x) => x.id === d.mapId)!;
+      for (const o of orig) { const n = m.items.findIndex((x) => x.id === o.id); if (n < 0) continue; const c = structuredClone(o); moveItem(c, dx, dy); m.items[n] = c; }
+      for (const p of crowd) { const a = d.actors.find((x) => x.id === p.id); if (a) { a.x = p.x + dx; a.y = p.y + dy; } }
+    }, 'move');
   }
   function pull(w: Pt) {
     const o = structuredClone(orig[0]!);
@@ -240,7 +261,12 @@
       if (h === 0 || h === 6 || h === 7) n[0] = Math.min(p[0], b[2] - 0.5); if (h === 2 || h === 3 || h === 4) n[2] = Math.max(p[0], b[0] + 0.5);
       if (h <= 2) n[1] = Math.min(p[1], b[3] - 0.5); if (h >= 4 && h <= 6) n[3] = Math.max(p[1], b[1] + 0.5);
       const sx = (n[2] - n[0]) / (b[2] - b[0]), sy = (n[3] - n[1]) / (b[3] - b[1]);
-      o.pts = o.pts.map(([x, y]) => [n[0] + (x - b[0]) * sx, n[1] + (y - b[1]) * sy]);
+      const to = ([x, y]: Pt): Pt => [n[0] + (x - b[0]) * sx, n[1] + (y - b[1]) * sy];
+      o.pts = o.pts.map(to);
+      // Doors in the wall go with it, to the middle of the square they end up beside.
+      const snap = (v: number) => (unit ? Math.floor(v) + 0.5 : v);
+      const doors = new Map(orig.slice(1).map((d0) => { const d = d0 as { id: string; x: number; y: number; a: number }, p = to([d.x, d.y]), flat = Math.abs(d.a % 180) < 1, up = Math.abs(Math.abs(d.a % 180) - 90) < 1; return [d.id, [up ? p[0] : snap(p[0]), flat ? p[1] : snap(p[1])] as Pt]; }));
+      app.editMap((m) => { for (const i of m.items) { const p = doors.get(i.id); if (p && i.t === 'door') [i.x, i.y] = p; } }, 'pull');
     } else if (o.t === 'shape') { o.line![handle] = inLane(w); o.pts = band(o.line!, o.w!); }
     else o.pts[handle] = o.t === 'wall' ? corner(w) : middle(w);
     app.editMap((m) => { const n = m.items.findIndex((x) => x.id === o.id); if (n >= 0) m.items[n] = o; }, 'pull');
@@ -252,7 +278,7 @@
       if (!list.length) return; list.forEach((k) => stroke.add(k));
       app.editMap((m) => { for (const k of list) {
         if (t === 'fog') { if (hide) delete m.fog.seen[k]; else m.fog.seen[k] = 1; }
-        else if (t === 'terrain') (m.hexes[k] ??= {}).t = app.set.terrain;
+        else if (t === 'terrain') { (m.hexes[k] ??= {}).t = app.set.terrain; if (m.fog.on) m.fog.seen[k] = 1; }
         else { const line = m.items.filter((i) => (i.t === 'road' || i.t === 'river' || i.t === 'pen') && lineDistance(i.pts as Pt[], w[0], w[1]) < 0.25 || (i.t === 'key' || i.t === 'text') && dist([i.x, i.y], w) < 0.5); if (line.length) m.items = m.items.filter((i) => !line.includes(i)); else delete m.hexes[k]; }
       } }, 'paint');
       return;
@@ -294,6 +320,7 @@
   /** Returns true when the key was used. */
   export function key(e: KeyboardEvent): boolean {
     if (e.key === 'Escape') {
+      if (act === 'move' || act === 'handle') { const did = down?.moved; cancel(); if (did) app.undo(); return true; }
       if (draft || ghost) { cancel(); return true; }
       if (app.selected.length || app.actorId) { app.selected = []; app.actorId = ''; return true; }
       if (app.tool !== 'select') { app.pick('select'); return true; }
@@ -301,25 +328,46 @@
     }
     if (e.key === 'Enter' && draft?.kind === 'run') { finishRun(e.altKey); return true; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && app.selected.length) { remove(); return true; }
-    if (e.key === '[' || e.key === ']') { turn(e.key === ']' ? 45 : -45); return true; }
+    if (e.key === '[' || e.key === ']') { turn(e.key === ']' ? 1 : -1); return true; }
     const step = STEP[e.key];
     if (step && !e.ctrlKey && !e.metaKey) {
       const a = app.here.find((x) => x.id === app.actorId);
       if (a) {
         const h = hex ? hexAt(a.x, a.y) : null, go: Pt = h ? hexCentre(h[0] + step[0], h[1] + (step[0] ? 0 : step[1])) : [a.x + step[0], a.y + step[1]];
-        app.place(a.id, go, [a.x, a.y]); keepInView(go);
-      } else if (app.selected.length) { const ids = carried(app.items).map((i) => i.id), u = unit || 0.1; app.editMap((m) => { for (const i of m.items) if (ids.includes(i.id)) moveItem(i as Item, step[0] * u, step[1] * u); }, 'nudge'); }
+        const met = stepTo(map, [a.x, a.y], go);
+        if (met === 'wall') return true;
+        if (met !== 'free') { // a shut door: an ordinary one opens, the rest say what they are
+          const open = () => toggleDoor(met.id);
+          if (met.kind === 'door' || met.kind === 'double') open(); else if (met.kind !== 'secret') app.say(`${doorKind(met.kind).label === 'Window' ? 'A window' : `${doorKind(met.kind).label} door`} in the way.`.replace('Portcullis door', 'A portcullis'), { label: 'Open it', run: open });
+          return true;
+        }
+        app.walk(a.id, go, true); keepInView(go);
+      } else if (app.selected.length) { const ids = carried(app.items).map((i) => i.id), u = unit || 0.1; app.editMap((m) => { for (const i of m.items) if (ids.includes(i.id)) moveItem(i as Item, step[0] * u, step[1] * u); }, `nudge-${ids.join()}`); }
       else app.view = { ...app.view, x: app.view.x - step[0] * 60, y: app.view.y - step[1] * 60 };
       return true;
     }
     return false;
   }
-  export function remove() { const ids = app.selected; app.selected = []; app.editMap((m) => { m.items = m.items.filter((i) => !ids.includes(i.id)); }); }
+  /** Removes things. What stood in a room goes with it, unless there is still floor under it. */
+  function take(gone: Item[]) {
+    const first = gone.map((i) => i.id), left = map.items.filter((i) => !first.includes(i.id)), rings = floorOf(left), ids = new Set(first);
+    for (const i of carried(gone)) if (!ids.has(i.id) && 'x' in i && !(i.t === 'door' ? rings.some((r) => lineDistance(r, i.x, i.y, true) < 0.15) || inFloor(rings, i.x, i.y) : inFloor(rings, i.x, i.y))) ids.add(i.id);
+    app.selected = app.selected.filter((id) => !ids.has(id));
+    app.editMap((m) => { m.items = m.items.filter((i) => !ids.has(i.id)); });
+    const room = gone.find((i) => i.t === 'shape');
+    if (room) app.say(`${gone.length > 1 ? 'Rooms and all' : room.t === 'shape' && room.form === 'cave' ? 'Cave' : room.t === 'shape' && room.form === 'corridor' ? 'Corridor' : 'Room'} removed.`, { label: 'Undo', run: () => app.undo() });
+  }
+  export function remove() { take(app.items); }
   export function duplicate() {
-    const copies = app.items.map((i) => { const c = structuredClone(i); c.id = uid(); moveItem(c, 1, 1); if (c.t === 'key') c.n = nextKey(map); return c; });
+    // Beside the original, clear of it.
+    const wide = app.items.filter((i) => 'pts' in i).map(itemBox), side = wide.length ? Math.ceil(Math.max(...wide.map((b) => b[2])) - Math.min(...wide.map((b) => b[0]))) + 1 : 1;
+    let keys = 0;
+    const copies = app.items.map((i) => { const c = structuredClone(i); c.id = uid(); moveItem(c, side, 'pts' in c ? 0 : 1); if (c.t === 'key') c.n = String(+nextKey(map) + keys++); return c; });
     app.add(...copies); app.selected = copies.map((c) => c.id);
   }
-  export function turn(by: number) {
+  /** A quarter turn on the grid, an eighth off it. */
+  export function turn(way: number) {
+    const by = Math.sign(way) * (unit === 1 ? 90 : 45);
     if (app.tool === 'symbol') { app.set.symbolAngle = (app.set.symbolAngle + by + 360) % 360; return; }
     const ids = app.selected;
     app.editMap((m) => { for (const i of m.items) if (ids.includes(i.id) && (i.t === 'symbol' || i.t === 'door')) i.a = (i.a + (i.t === 'door' ? Math.sign(by) * 90 : by) + 360) % 360; });
@@ -332,12 +380,12 @@
   const turnIds = $derived.by(() => {
     const f = app.doc.fight; if (!f) return [];
     if (f.mode === 'side') { const s = f.turn === 0 ? f.first : f.first === 'party' ? 'foe' : 'party'; return app.here.filter((a) => a.side === s && !a.down).map((a) => a.id); }
-    const order = app.here.filter((a) => a.init !== undefined && !a.down).sort((a, b) => b.init! - a.init!); return order.length ? [order[f.turn % order.length]!.id] : [];
+    return f.who ? [f.who] : [];
   });
   let frame = 0;
   $effect(() => {
     const o = { look: app.look, w: app.size.w, h: app.size.h, view: app.view, grid: app.set.grid, selected: app.selected, actorId: app.actorId, turnIds,
-      tokens: ghost ? app.here.map((a) => (a.id === ghost!.id ? { ...a, x: ghost!.at[0], y: ghost!.at[1] } : a)) : app.here, fog: app.peek ? 0.55 : app.tool === 'fog' ? 0.7 : 1, images: image, onImage: () => { pics++; } };
+      tokens: ghost ? app.here.map((a) => (a.id === ghost!.id ? { ...a, x: ghost!.at[0], y: ghost!.at[1] } : a)) : app.here, fog: app.peek ? 0.55 : 1, images: image, onImage: () => { pics++; } };
     const state = { map, draft, hover, alt, ghost, handles, tool: app.tool, set: { ...app.set }, pics, touching: touch };
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
@@ -361,6 +409,7 @@
     else if (d?.kind === 'marquee') { c.setLineDash([5 * px, 4 * px]); line(rect(d.pts[0]!, d.pts[1]!), true); c.stroke(); c.setLineDash([]); }
     else if (d?.kind === 'brush') { if (s.tool === 'pen') { line(d.pts); c.stroke(); } else tint(band(d.pts, s.set.brush, true)); }
     else if (d?.kind === 'bend') { const p = clean(d.pts); tint(band(p, s.set.width)); chip(c, p[p.length - 1]!, length(p), px); }
+    else if (d?.kind === 'path') { line(d.pts); c.lineWidth = 4 * px; c.stroke(); chip(c, d.pts[d.pts.length - 1]!, length(d.pts), px); }
     else if (d?.kind === 'run') {
       const end = hv && (s.tool === 'corridor' ? inLane(hv) : s.tool === 'road' || s.tool === 'river' ? middle(hv) : corner(hv)), pts = end ? clean([...d.pts, end]) : d.pts;
       if (s.tool === 'corridor') tint(band(pts, s.set.width)); else { line(pts); c.stroke(); }
@@ -370,8 +419,9 @@
     if (s.ghost && dist(s.ghost.at, s.ghost.from) > .1) { c.setLineDash([6 * px, 5 * px]); line([s.ghost.from, s.ghost.at]); c.stroke(); c.setLineDash([]); chip(c, s.ghost.at, length([s.ghost.from, s.ghost.at]), px); }
     if (!hv || down || d || s.touching) return;
     // What a click would do, shown before it is made.
-    if (s.tool === 'door') { const q = doorSpot(s.map, hv[0], hv[1]); c.save(); c.globalAlpha = .75; c.translate(q.x, q.y); c.rotate((q.a * Math.PI) / 180); drawDoor(c, { kind: s.set.door, w: 1 }, col.select, col.floor); c.restore(); }
-    else if (s.tool === 'symbol') { const q = middle(hv); c.save(); c.translate(...q); c.rotate((s.set.symbolAngle * Math.PI) / 180); c.strokeRect(-.5, -.5, 1, 1); c.beginPath(); c.moveTo(.5, 0); c.lineTo(.68, 0); c.stroke(); c.restore(); }
+    if (s.tool === 'door') { const q = doorSpot(s.map, hv[0], hv[1]); if (!q.ok) return; c.save(); c.globalAlpha = .75; c.translate(q.x, q.y); c.rotate((q.a * Math.PI) / 180); drawDoor(c, { kind: s.set.door, w: 1, a: q.a }, col.select, col.floor); c.restore(); }
+    else if (s.tool === 'symbol') { const q = middle(hv); c.save(); c.translate(...q); c.rotate((s.set.symbolAngle * Math.PI) / 180); const art = picture(s.set.symbol, col.wall, col.floor, () => pics++); if (art) { c.globalAlpha = .7; c.drawImage(art, -.5, -.5, 1, 1); c.globalAlpha = 1; } c.strokeRect(-.5, -.5, 1, 1); c.restore(); }
+    else if (s.tool === 'erase' && s.map.kind === 'square' && !s.set.eraseBrush) { const i = hitToken(hv) ? undefined : hit(hv); if (i) { if (i.t === 'shape') tint(i.pts); else if ('pts' in i) { c.lineWidth = 4 * px; line(i.pts as Pt[]); c.stroke(); } else { const b = itemBox(i); c.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); } } }
     else if (s.tool === 'room' && s.set.sides >= 0) { const [a, b] = boxFrom(hv, hv); if (unit) { line(rect(a, b), true); c.stroke(); } }
     else if (s.tool === 'corridor') { line(band([inLane(hv)], s.set.width), true); c.stroke(); }
     else if (s.tool === 'wall' || s.tool === 'room') { const q = corner(hv); c.beginPath(); c.arc(q[0], q[1], 4 * px, 0, 7); c.fillStyle = col.select; c.fill(); }
@@ -393,7 +443,7 @@
   }
 
   onMount(() => {
-    const see = new ResizeObserver(() => { const first = !app.size.w || app.size.w === 800, old = app.size; app.size = { w: host.clientWidth, h: host.clientHeight }; if (first) app.fit(); else app.view = { ...app.view, x: app.view.x + (app.size.w - old.w) / 2, y: app.view.y + (app.size.h - old.h) / 2 }; });
+    const see = new ResizeObserver(() => { const first = !app.size.w || app.size.w === 800, old = app.size; app.size = { w: host.clientWidth, h: host.clientHeight }; if (first) app.fit(); else app.view = { ...app.view, x: app.view.x + (app.size.w - old.w) / 2, y: app.view.y }; });
     see.observe(host);
     app.fit = () => {
       const m = app.map, b = (m.fog.on && !app.peek && seenBox(m)) || mapBox(m, app.here.map((a) => [a.x, a.y] as Pt)), { w, h } = app.size, left = w > 720 ? 76 : 16, top = 68, bottom = w > 720 ? 92 : 24;
@@ -411,6 +461,7 @@
   });
   // Leaving a tool drops what it had half drawn.
   $effect(() => { void app.tool; void app.doc.mapId; draft = null; });
+  $effect(() => { void app.doc.mapId; typing = null; });
   const cursor = $derived(panning ? 'grabbing' : space ? 'grab' : app.tool === 'select' ? 'default' : app.tool === 'text' ? 'text' : 'crosshair');
   export const zoom = (by: number) => zoomAt([app.size.w / 2, app.size.h / 2], by);
   export const running = () => draft?.kind === 'run';

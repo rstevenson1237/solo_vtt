@@ -81,6 +81,8 @@ export function floorOf(items: Item[]): Pt[][] {
       ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
     paths = next;
   }
+  // Specks left where brush strokes just miss each other are neither room nor rock.
+  paths = paths.filter((p) => Math.abs(ClipperLib.Clipper.Area(p)) > 0.2 * S * S);
   cacheKey = shapes; cacheRings = paths.map(fromPath);
   return cacheRings;
 }
@@ -117,9 +119,9 @@ const cross = (a: Seg, b: Seg): Pt | null => {
 /**
  * Where a door goes for a pointer at (x, y): on a slanted wall if one is close, else on the nearest edge of the cell
  * under the pointer, with edges that have a wall or cross a passage winning over edges in the middle of a floor.
- * The angle is the wall's own direction, in degrees.
+ * The angle is the wall's own direction, in degrees. `ok` is false where there is nothing to hang a door on.
  */
-export function doorSpot(map: GameMap, x: number, y: number): { x: number; y: number; a: number } {
+export function doorSpot(map: GameMap, x: number, y: number): { x: number; y: number; a: number; ok: boolean } {
   const rings = floorOf(map.items);
   const segs = [...rings.flatMap((r) => ringSegs(r)), ...map.items.filter((i): i is Wall => i.t === 'wall').flatMap((w) => ringSegs(w.pts, false))];
   let slant: { d: number; x: number; y: number; a: number } | null = null;
@@ -128,9 +130,8 @@ export function doorSpot(map: GameMap, x: number, y: number): { x: number; y: nu
     const n = nearestOnSeg(s, x, y);
     if (n.d < 0.45 && (!slant || n.d < slant.d)) slant = { d: n.d, x: n.p[0], y: n.p[1], a: (Math.atan2(s[3] - s[1], s[2] - s[0]) * 180) / Math.PI };
   }
-  if (slant) return { x: slant.x, y: slant.y, a: slant.a };
-  const cx = Math.floor(x), cy = Math.floor(y);
-  const edges = [
+  if (slant) return { x: slant.x, y: slant.y, a: slant.a, ok: true };
+  const edgesOf = (cx: number, cy: number) => [
     { x: cx + 0.5, y: cy, a: 0, d: y - cy }, { x: cx + 0.5, y: cy + 1, a: 0, d: cy + 1 - y },
     { x: cx, y: cy + 0.5, a: 90, d: x - cx }, { x: cx + 1, y: cy + 0.5, a: 90, d: cx + 1 - x },
   ].map((e) => {
@@ -140,30 +141,43 @@ export function doorSpot(map: GameMap, x: number, y: number): { x: number; y: nu
     const passage = f(across[0], across[1]) && f(-across[0], -across[1])
       && (!f(along[0] + across[0], along[1] + across[1]) || !f(along[0] - across[0], along[1] - across[1]))
       && (!f(-along[0] + across[0], -along[1] + across[1]) || !f(-along[0] - across[0], -along[1] - across[1]));
-    return { ...e, score: e.d - (onWall ? 0.45 : passage ? 0.4 : 0) };
+    return { ...e, ok: onWall || passage, score: e.d - (onWall ? 0.45 : passage ? 0.5 : 0) };
   });
-  const best = edges.reduce((a, b) => (b.score < a.score ? b : a));
-  return { x: best.x, y: best.y, a: best.a };
+  const cx = Math.floor(x), cy = Math.floor(y), least = <T,>(list: T[], f: (t: T) => number) => list.reduce((a, b) => (f(b) < f(a) ? b : a));
+  let best = least(edgesOf(cx, cy), (e) => e.score);
+  if (!best.ok) { // not at a wall: the nearest one within reach
+    const reach = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => edgesOf(cx + i, cy + j))).filter((e) => e.ok && dist([e.x, e.y], [x, y]) < 1.3);
+    if (reach.length) best = least(reach, (e) => dist([e.x, e.y], [x, y]));
+  }
+  return { x: best.x, y: best.y, a: best.a, ok: best.ok || !rings.length };
 }
 /** Doors for a new corridor: one wherever its line passes through the outline of a room already on the map. */
 export function doorsAlong(line: Pt[], w: number, items: Item[]): Omit<Door, 'id'>[] {
+  // The band runs half its width past each end, so a corridor that only touches a room still meets its wall.
+  const on = (a: Pt, b: Pt): Pt => { const d = dist(a, b) || 1, k = w / 2 + 0.05; return [a[0] + ((a[0] - b[0]) / d) * k, a[1] + ((a[1] - b[1]) / d) * k]; };
+  if (line.length > 1) line = [on(line[0]!, line[1]!), ...line.slice(1, -1), on(line[line.length - 1]!, line[line.length - 2]!)];
+  const edge = floorOf(items).flatMap((r) => ringSegs(r));
   const out: Omit<Door, 'id'>[] = [];
   for (const s of items) {
     if (s.t !== 'shape' || s.cut || s.form === 'corridor' || s.form === 'cave') continue;
     for (const leg of ringSegs(line, false)) for (const wall of ringSegs(s.pts)) {
       const p = cross(leg, wall);
-      if (!p || out.some((d) => dist([d.x, d.y], p) < 0.6)) continue;
-      out.push({ t: 'door', x: p[0], y: p[1], a: (Math.atan2(wall[3] - wall[1], wall[2] - wall[0]) * 180) / Math.PI % 180, kind: 'door', w: Math.min(w, 1) });
+      if (!p || !edge.some((e) => nearestOnSeg(e, p[0], p[1]).d < 0.02) || out.some((d) => dist([d.x, d.y], p) < 0.6)) continue;
+      out.push({ t: 'door', x: p[0], y: p[1], a: (Math.atan2(wall[3] - wall[1], wall[2] - wall[0]) * 180) / Math.PI % 180, kind: 'door', w });
     }
   }
   return out;
 }
 
 // ---- sight ----
-const doorSeg = (d: Door): Seg => {
+export const doorSeg = (d: Door): Seg => {
   const c = Math.cos((d.a * Math.PI) / 180) * (d.w / 2), s = Math.sin((d.a * Math.PI) / 180) * (d.w / 2);
   return [d.x - c, d.y - s, d.x + c, d.y + s];
 };
+export const crosses = (a: Seg, b: Seg) => cross(a, b) !== null;
+/** How close a door's middle comes to a step. */
+export const near = (door: Seg, step: Seg) => nearestOnSeg(step, (door[0] + door[2]) / 2, (door[1] + door[3]) / 2).d;
+export const outlineSegs = (map: GameMap): Seg[] => [...floorOf(map.items).flatMap((r) => ringSegs(r)), ...map.items.filter((i): i is Wall => i.t === 'wall').flatMap((w) => ringSegs(w.pts, false))];
 export const letsSight = (d: Door) => doorKind(d.kind).sight === 'always' || !!d.open;
 /** The cells seen from the middle of a cell, out to `radius` cells: floor edges, walls and shut doors stop sight. */
 export function seenFrom(map: GameMap, from: Pt, radius: number): string[] {

@@ -6,7 +6,7 @@
   $effect(() => { el.showModal(); });
 </script>
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={el} class:wide aria-label={title} oncancel={(e) => { e.preventDefault(); if (!locked) close(); }} onclick={(e) => { if (e.target === el && !locked) close(); }}>
+<dialog bind:this={el} class:wide aria-label={title} onclose={() => { if (locked) el.showModal(); }} oncancel={(e) => { e.preventDefault(); if (!locked) close(); }} onclick={(e) => { if (e.target === el && !locked) close(); }}>
   <div class="in"><header><h2>{title}</h2>{#if !locked}<button class="icon" aria-label="Close" onclick={close}><Icon name="x" /></button>{/if}</header>{@render children()}</div>
 </dialog>
 <style>

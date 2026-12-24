@@ -20,6 +20,6 @@ const kdl = () => ({
 export default defineConfig({
   base: './',
   plugins: [kdl(), svelte()],
-  build: { target: 'es2022', chunkSizeWarningLimit: 2600 },
+  build: { target: 'es2022', rollupOptions: { input: ['index.html', 'tour.html'] }, chunkSizeWarningLimit: 2600 },
   test: { include: ['tests/**/*.test.ts'] },
 });

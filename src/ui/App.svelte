@@ -15,6 +15,9 @@
   import Help from './Help.svelte';
   import Fields from './Fields.svelte';
   import Icon from './Icon.svelte';
+  let before: typeof app.tool = 'select';
+  /** On a phone the drawing tool is put down while the dice are out, and picked up again after. */
+  function swap(to: 'draw' | 'play') { if (to === low) return; if (to === 'play') { before = app.tool; if (app.tool !== 'select') app.pick('select'); } else if (before !== 'select') app.pick(before); low = to; }
   let view = $state<MapView>(), play = $state<PlayBar>(), low = $state<'draw' | 'play'>('draw');
 
   $effect(() => {
@@ -26,14 +29,19 @@
   const asked = new URLSearchParams(location.search).get('scene');
   if (asked) scene(asked); else void app.start();
 
+  /** Whether the field in use has been typed in. Until then Ctrl+Z belongs to the map. */
+  let edited = false;
+  /** Fields save when they are left; this counts as leaving. */
+  const settle = () => { const el = document.activeElement; if (edited && el instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(el.tagName)) { el.dispatchEvent(new Event('change', { bubbles: true })); edited = false; } };
   function onkeydown(e: KeyboardEvent) {
-    const el = e.target as HTMLElement, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|range)$/.test((el as HTMLInputElement).type), mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    const el = e.target as HTMLElement, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^checkbox$/.test((el as HTMLInputElement).type), mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (k === 'escape' && typing && !app.dialog) { el.blur(); return; }
     if (mod && k === 'k') { e.preventDefault(); if (app.open) app.dialog = app.dialog === 'find' ? '' : 'find'; return; }
     if (app.dialog || !app.open) return;
-    if (mod && k === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) app.redo(); else app.undo(); return; }
+    if (mod && k === 'z' && (!typing || !edited)) { e.preventDefault(); if (e.shiftKey) app.redo(); else app.undo(); return; }
     if (mod && k === 'y' && !typing) { e.preventDefault(); app.redo(); return; }
     if (mod && k === 'd' && !typing) { e.preventDefault(); if (app.selected.length) view?.duplicate(); return; }
-    if (mod && k === 's') { e.preventDefault(); void app.save(); return; }
+    if (mod && k === 's') { e.preventDefault(); settle(); void app.save(); return; }
     if (typing || mod) return;
     if (view?.key(e)) { e.preventDefault(); return; }
     if (e.altKey) return;
@@ -51,8 +59,8 @@
     e.preventDefault();
   }
 </script>
-<svelte:window {onkeydown} onbeforeunload={(e) => { if (app.status === 'saving') { void app.save(); e.preventDefault(); } }} />
-<svelte:document onvisibilitychange={() => { if (document.hidden && app.status === 'saving') void app.save(); }} />
+<svelte:window {onkeydown} onfocusin={() => (edited = false)} oninput={() => (edited = true)} onbeforeunload={(e) => { settle(); if (app.open && !app.demo && app.status !== 'saved') { void app.save(); e.preventDefault(); } }} />
+<svelte:document onvisibilitychange={() => { if (document.hidden) { settle(); if (app.status !== 'saved') void app.save(); } }} />
 
 <div class="app">
   <TopBar />
@@ -65,7 +73,7 @@
       {#if app.peek && app.map.fog.on}<button class="btn peek" onclick={() => (app.peek = false)}><Icon name="eye" size={17} />Peeking at the whole map. Stop</button>{/if}
       <div class="playbar" class:off={low !== 'play'}><PlayBar bind:this={play} /></div>
       {#if app.toast}<div class="toast pop" role="status" data-testid="toast"><span>{app.toast.text}</span>{#if app.toast.act}<button onclick={() => { const a = app.toast?.act; app.toast = null; a?.run(); }}>{app.toast.act.label}</button>{/if}</div>{/if}
-      <div class="lowtabs" role="group" aria-label="Draw or play"><button aria-pressed={low === 'draw'} onclick={() => (low = 'draw')}><Icon name="pen" size={18} />Draw</button><button aria-pressed={low === 'play'} onclick={() => (low = 'play')}><Icon name="dice" size={18} />Dice and time</button></div>
+      <div class="lowtabs" role="group" aria-label="Draw or play"><button aria-pressed={low === 'draw'} onclick={() => swap('draw')}><Icon name="pen" size={18} />Draw</button><button aria-pressed={low === 'play'} onclick={() => swap('play')}><Icon name="dice" size={18} />Dice and time</button></div>
     </div>
     {#if app.panel}<div class="side"><Panel /></div>{/if}
   </main>
@@ -78,8 +86,9 @@
   .dock { position: absolute; left: 10px; top: 10px; bottom: 62px; display: flex; align-items: flex-start; pointer-events: none; } .dock > :global(*) { pointer-events: auto; max-height: 100%; }
   .opts { position: absolute; top: 10px; left: 84px; right: 10px; display: flex; justify-content: center; pointer-events: none; z-index: 12; } .opts :global(.bar) { pointer-events: auto; }
   .playbar { position: absolute; bottom: 10px; left: 130px; right: 10px; display: flex; justify-content: center; pointer-events: none; z-index: 11; } .playbar > :global(*) { pointer-events: auto; }
+  @media (min-width: 720px) { .playbar { container-type: inline-size; } }
   .zoom { position: absolute; left: 10px; bottom: 10px; display: flex; } .peek { position: absolute; right: 10px; top: 10px; background: var(--accent); color: var(--accent-text); border: 0; z-index: 13; } .peek:hover { background: var(--accent) !important; }
-  .toast { position: absolute; left: 50%; bottom: 84px; translate: -50% 0; background: var(--text); color: var(--panel); border-radius: 8px; padding: 9px 14px; display: flex; gap: 14px; align-items: center; z-index: 30; max-width: min(560px, calc(100% - 20px)); box-shadow: var(--lift); } .toast button { border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; min-height: 28px; color: inherit; }
+  .toast { position: absolute; left: 50%; bottom: 128px; translate: -50% 0; background: var(--text); color: var(--panel); border-radius: 8px; padding: 9px 14px; display: flex; gap: 14px; align-items: center; z-index: 30; max-width: min(560px, calc(100% - 20px)); box-shadow: var(--lift); } .toast button { border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; min-height: 28px; color: inherit; }
   .lowtabs { display: none; }
   @media (max-width: 999px) { .side { position: absolute; right: 0; top: 48px; bottom: 0; box-shadow: var(--lift); } }
   @media (max-width: 719px) {

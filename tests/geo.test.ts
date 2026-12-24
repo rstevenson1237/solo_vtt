@@ -34,6 +34,11 @@ describe('doors', () => {
   });
 });
 
+describe('corridors that only touch their rooms', () => {
+  test('get a door at each end, as wide as they are', () => { const made = doorsAlong([[6, 2], [9, 2]], 2, [shape(rect([0, 0], [5, 5])), shape(rect([10, 0], [15, 5]))]); expect(made.map((d) => [Math.round(d.x), d.w])).toEqual([[5, 2], [10, 2]]); });
+  test('and none where the floor is already open', () => expect(doorsAlong([[1.5, 2.5], [7.5, 2.5]], 1, [shape(rect([0, 0], [5, 5])), shape(rect([3, 0], [9, 5]))])).toEqual([]));
+});
+
 describe('sight', () => {
   const rooms = [shape(rect([0, 0], [5, 5])), shape(rect([5, 0], [10, 5]))];
   const wall: Item = { id: 'w', t: 'wall', pts: [[5, 0], [5, 5]] };

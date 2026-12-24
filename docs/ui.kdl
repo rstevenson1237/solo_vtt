@@ -48,8 +48,15 @@ map {
     hold "Alt" does="rock in place of floor; hide in place of reveal"
     hold "Space" does="move the map with any tool"
     double-click "a door" does="open or shut it"; double-click "a key or a token" does="open its page"
-    wheel "zoom"; two-fingers "move and zoom"; arrows "walk the picked character"
+    wheel "zoom"; two-fingers "move and zoom"; arrows "walk the picked character; walls stop it and an ordinary door opens"
 }
+party {
+    moves "together, one behind another" unless="Party together is off, or there is a fight"
+    enters "by the key that leads back, or by the stairs"
+    newcomers "stand on floor that has been found; foes a few steps off"
+    down "when the first counter reaches nothing"
+}
+checks { chance "so many in six"; hit "offers its table"; miss "goes in the journal" }
 explore {
     unseen "plain paper"; blocks "walls, shut doors"; through "windows, portcullises, arches, open doors"
     keys "stay out of the notebook until seen"; peek "whole map for now, without marking it seen"

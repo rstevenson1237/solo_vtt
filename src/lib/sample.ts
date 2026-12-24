@@ -51,7 +51,7 @@ export function sampleCampaign(): Campaign {
   c.clock = 9 * 60 + 40;
   c.timers = [
     { id: uid(), name: 'Torch', left: 3, every: 0 },
-    { id: uid(), name: 'Encounter check', left: 1, every: 2, table: c.tables.find((t) => t.name === 'Wandering monsters')!.id },
+    { id: uid(), name: 'Encounter check', left: 1, every: 2, chance: 1, table: c.tables.find((t) => t.name === 'Wandering monsters')!.id },
   ];
   const now = Date.now();
   c.log = [

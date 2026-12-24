@@ -1,6 +1,7 @@
 // Files in and out: campaign backups and the journal as text.
 import { app } from './store.svelte';
-import { clockText, readBackup, uid } from './model';
+import { readBackup } from './backup';
+import { clockText, uid } from './model';
 
 export function download(name: string, data: Blob | string, type = 'application/json') {
   const url = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type }) : data);
@@ -9,7 +10,7 @@ export function download(name: string, data: Blob | string, type = 'application/
 }
 export const fileName = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'campaign';
 export function backup() {
-  app.edit((d) => { d.backedUp = Date.now(); }, 'backup'); app.endGroup();
+  app.markBackedUp();
   download(`${fileName(app.doc.name)}.solovtt.json`, JSON.stringify(app.doc));
   app.say('Backup downloaded. Keep it somewhere safe.');
 }

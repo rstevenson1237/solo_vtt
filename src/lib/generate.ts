@@ -2,7 +2,7 @@
 import { generateDungeon, layoutDungeon, newDungeon } from 'artgen-mapgen/dungeon/index.js';
 import { Random } from 'display-engine/core';
 import { SITES } from './content';
-import { band, hexesWithin, hexCentre, hexKey } from './geo';
+import { band, floorOf, hexesWithin, inFloor, hexCentre, hexKey } from './geo';
 import { newMap, uid, type GameMap, type Item, type Pt } from './model';
 
 export interface DungeonAsk { seed: number; rooms: number; caves: number; loops: number; doors: number }
@@ -23,11 +23,19 @@ export function makeDungeon(ask: DungeonAsk, name = 'Level 1'): GameMap {
     items.push({ id: uid(), t: 'shape', form: f === 'rect' ? 'rect' : f === 'cave' ? 'cave' : f === 'circle' ? 'round' : 'poly', pts: pairs(r.outline) });
   }
   for (const d of at.doors) items.push({ id: uid(), t: 'door', x: d.x, y: d.y, a: d.angle + 90, kind: DOOR[d.kind] ?? 'door', w: Math.min(d.width, 1) });
-  at.rooms.forEach((r, i) => items.push({ id: uid(), t: 'key', n: String(r.number ?? i + 1), name: '', note: '', x: Math.floor(r.cx) + .5, y: Math.floor(r.cy) + .5 }));
+  const rings = floorOf(items), ground = (x: number, y: number) => inFloor(rings, x, y);
+  at.rooms.forEach((r, i) => {
+    // The number stands above the middle where there is room, and the way in goes beside it.
+    const x = Math.floor(r.cx) + .5, y = Math.floor(r.cy) + .5, up = ground(x, y - 1) ? 1 : 0;
+    items.push({ id: uid(), t: 'key', n: String(r.number ?? i + 1), name: '', note: '', x, y: y - up });
+    if (!i) { const side = [-1, 1].find((n) => ground(x + n, y)) ?? 0; items.push({ id: uid(), t: 'symbol', kind: 'stairs-up', x: x + side, y, a: 0, s: 1 }); }
+  });
   return { ...map, items };
 }
-/** Where a party would walk in: the middle of the first room. */
+/** Where a party would walk in: beside a stair up, or the first room. */
 export function entranceOf(map: GameMap): Pt {
+  const stair = map.items.find((i) => i.t === 'symbol' && i.kind === 'stairs-up') as { x: number; y: number } | undefined;
+  if (stair) { const rings = floorOf(map.items), next = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([x, y]) => inFloor(rings, stair.x + x!, stair.y + y!)); if (next) return [stair.x + next[0]!, stair.y + next[1]!]; }
   const k = map.items.find((i) => i.t === 'key');
   return k ? [k.x, k.y] : [0.5, 0.5];
 }

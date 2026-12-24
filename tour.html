@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solo VTT: design tour</title><meta name="description" content="How the single-player dungeon drawing tool works, screen by screen.">
+<link rel="icon" href="/icon.svg">
+<style>
+  @font-face { font-family: Jost; src: url(./src/fonts/Jost.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root { --bg: #f4f8fa; --panel: #fff; --line: #c3d0d9; --text: #16232e; --dim: #4b5f6e; --accent: #b3331f; color-scheme: light; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 1.06rem/1.6 Jost, "Century Gothic", system-ui, sans-serif; color: var(--text); background: var(--bg); }
+  header, section, footer { max-width: 1180px; margin: 0 auto; padding: 0 22px; } header { padding-top: 56px; padding-bottom: 34px; }
+  h1 { font-size: clamp(1.9rem, 4vw, 2.9rem); line-height: 1.12; font-weight: 600; max-width: 20ch; } h2 { font-size: 1.5rem; line-height: 1.25; font-weight: 600; } p, li { max-width: 66ch; } header p { margin-top: 14px; font-size: 1.14rem; } a { color: #1c5f92; } a:focus-visible { outline: 3px solid #1c6ea8; outline-offset: 3px; }
+  .go { display: inline-block; margin: 20px 10px 0 0; padding: 9px 20px; border-radius: 7px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+  section { padding-top: 34px; padding-bottom: 34px; } section > p, section > ul, section > ol { margin-top: 8px; } ul, ol { padding-left: 1.2em; } li + li { margin-top: 4px; }
+  .shot { display: block; margin-top: 18px; } .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 2px 14px rgb(20 40 60 / .12); } .shot span { display: inline-block; margin-top: 6px; font-weight: 500; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; } .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 290px)); gap: 26px; }
+  .scroll { overflow-x: auto; margin-top: 14px; } table { border-collapse: collapse; background: var(--panel); min-width: 660px; width: 100%; } th, td { text-align: left; vertical-align: top; padding: 8px 12px; border: 1px solid var(--line); } th { font-weight: 600; } td:first-child { width: 34%; }
+  footer { padding-top: 10px; padding-bottom: 60px; color: var(--dim); }
+  @media (max-width: 760px) { .pair { grid-template-columns: 1fr; gap: 0; } .phones { grid-template-columns: 1fr 1fr; gap: 14px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>One screen to draw a dungeon and play it alone</h1>
+  <p>Drawing on the left, the notebook on the right, dice and time along the bottom. There is no account, no server and no switch between editing and playing. Every picture below was taken from the working app, and opens the app at that example.</p>
+  <a class="go" href="./">Open the app</a><a class="go" style="background:var(--text)" href="./?scene=explore">Try the example</a>
+</header>
+<main>
+<section><h2>Starting takes one click</h2><p>Four ways in, and a file you saved earlier. The next visit opens your last campaign straight away.</p><a class="shot" href="./?scene=start"><img src="/tour/start.webp" width="1920" height="1200" alt="The start box with four choices: blank dungeon, make one for me, hex map, and look round a finished one."><span>Open this screen</span></a></section>
+<section><h2>Draw floor, and the rock looks after itself</h2><p>Rooms, corridors and caves join wherever they touch, so there are no walls to tidy. Each stays a thing you can pick up: move a room and its doors, furniture and key go with it. The bar at the top only ever holds the options of the tool in hand. Hold Alt and any floor tool puts rock back.</p><a class="shot" href="./?scene=draw"><img loading="lazy" src="/tour/draw.webp" width="1920" height="1200" alt="A finished seven-room dungeon with the Room tool in hand and its options at the top."><span>Draw on this map</span></a></section>
+<section><h2>Then walk in</h2><p>Unexplored ground is blank paper. Move a character with the mouse or the arrow keys and the map draws itself as far as they can see; shut doors and walls block the view and the way. The others follow whoever you move, until a fight starts. Peek shows the whole map when you need to check something.</p><a class="shot" href="./?scene=explore"><img loading="lazy" src="/tour/explore.webp" width="1920" height="1200" alt="The same dungeon half explored, with three characters in the hall and the journal open."><span>Walk the party</span></a></section>
+<section class="pair"><div><h2>Notes live on the map</h2><p>Click a room with the Key tool, type its name, write what is there. Keys you have not reached yet stay out of the list. A key can lead to another map: down a stair, or from a hex into its dungeon.</p><a class="shot" href="./?scene=keys"><img loading="lazy" src="/tour/keys.webp" width="1920" height="1200" alt="A room key open in the notebook beside the map."><span>Read the keys</span></a></div>
+<div><h2>Fights by side or one by one</h2><p>One button rolls initiative for everybody and puts them in order. Hit points are two taps. The app keeps the numbers and leaves the rules to you.</p><a class="shot" href="./?scene=fight"><img loading="lazy" src="/tour/fight.webp" width="1920" height="1200" alt="The party tab during a fight, listing everyone in turn order."><span>Join the fight</span></a></div></section>
+<section><h2>Dice, torches and the clock</h2><p>Click dice to gather them, then Roll. Bonus, best of two and reading each die appear once there is something to roll. The number is drawn first and the thrown dice act it out. Pass a turn and the torch burns down; when a check falls due it is rolled for you, and its table is offered only if something comes. All of it lands in the journal.</p><a class="shot" href="./?scene=dice"><img loading="lazy" src="/tour/dice.webp" width="1920" height="1200" alt="Three-dimensional dice at rest on the map with their total above the dice bar."><span>Roll these</span></a></section>
+<section><h2>The country above</h2><p>Hex maps use the same screen. The floor tools become terrain, roads and rivers, a turn becomes a four-hour watch, and exploring opens a hex at a time.</p><a class="shot" href="./?scene=hex"><img loading="lazy" src="/tour/hex.webp" width="1920" height="1200" alt="An island painted in hexes with forests, hills and marked sites."><span>Paint terrain</span></a></section>
+<section class="pair"><div><h2>A dungeon you have not seen either</h2><p>For solo play the generator keeps its map covered, puts you at the entrance and lets you find out. The seed brings the same one back.</p><a class="shot" href="./?scene=generate"><img loading="lazy" src="/tour/generate.webp" width="1920" height="1200" alt="The dungeon generator with its preview uncovered."><span>Make one</span></a></div>
+<div><h2>Find anything</h2><p>Ctrl K reaches every tool, symbol, room, person, table and map. Type dice there and they roll.</p><a class="shot" href="./?scene=find"><img loading="lazy" src="/tour/find.webp" width="1920" height="1200" alt="The search box listing tools and places."><span>Search</span></a></div></section>
+<section><h2>Three looks</h2><p>Graph paper is the usual one. Module blue is for printing and nostalgia. Parchment by candle is chosen for you if your device is set to dark.</p><div class="pair"><a class="shot" href="./?scene=blue"><img loading="lazy" src="/tour/blue.webp" width="1920" height="1200" alt="The dungeon in white on module blue."><span>Module blue</span></a><a class="shot" href="./?scene=candle"><img loading="lazy" src="/tour/candle.webp" width="1920" height="1200" alt="The dungeon on parchment with a dark surround."><span>Parchment by candle</span></a></div></section>
+<section><h2>On a phone</h2><p>The map keeps the screen. One switch at the bottom swaps the drawing tools for dice and time, and the notebook opens over the map. Two fingers move and zoom.</p><div class="phones"><a class="shot" href="./?scene=draw"><img loading="lazy" src="/tour/phone-draw.webp" width="780" height="1560" alt="Drawing on a phone."></a><a class="shot" href="./?scene=explore"><img loading="lazy" src="/tour/phone-dice.webp" width="780" height="1560" alt="Dice and the clock on a phone."></a><a class="shot" href="./?scene=keys"><img loading="lazy" src="/tour/phone-keys.webp" width="780" height="1560" alt="Room keys on a phone."></a></div></section>
+<section><h2>What became of OSR VTT</h2>
+<div class="scroll"><table><thead><tr><th>In the multiplayer app</th><th>Here</th></tr></thead><tbody>
+<tr><td>Separate map, battle, log and character views</td><td>One screen. The map never goes away; the notebook has Keys, Party, Tables and Journal.</td></tr>
+<tr><td>Edit and view lock</td><td>Gone. Select moves things, tools draw them, and undo covers the rest.</td></tr>
+<tr><td>Tool rail, options drawer and selection panel</td><td>One dock and one bar that shows the tool's options or what you can do with the thing you picked.</td></tr>
+<tr><td>Session log, notes and shared notes</td><td>One journal, and notes on each key.</td></tr>
+<tr><td>Profiles, creatures and quick sheets</td><td>One sheet for everybody, with fields you choose.</td></tr>
+<tr><td>Fog painted by a referee</td><td>Sight that follows the party. The brush is still there.</td></tr>
+<tr><td>Battle maps in their own space</td><td>A picture can lie under any map.</td></tr>
+<tr><td>Rooms, accounts, invites, roles, presence, pings, handouts</td><td>Left out. There is only you.</td></tr>
+</tbody></table></div></section>
+<section><h2>Where your work is kept</h2><p>In this browser, on this device, saved half a second after each change. Clearing the browser's data removes it, and Safari can clear sites you have not used for a week, so the campaign menu has a backup file you can download and open anywhere.</p></section>
+</main>
+<footer><p><a href="https://github.com/rstevenson1237/solo_vtt">Source</a>. The full layout, tool list and content are written in KDL in the same place.</p></footer>
+</body>
+</html>

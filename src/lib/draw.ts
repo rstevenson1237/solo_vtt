@@ -20,7 +20,7 @@ const pictures = new Map<string, HTMLImageElement>();
 const ART = new Map([...SYMBOLS, ...SITES].map((s) => [s.id, s.svg]));
 export const artSvg = (svg: string, ink: string, fill: string, size = 160) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="-10 -10 20 20">${svg.replaceAll('{ink}', ink).replaceAll('{fill}', fill)}</svg>`;
-function picture(kind: string, ink: string, fill: string, onImage?: () => void): HTMLImageElement | null {
+export function picture(kind: string, ink: string, fill: string, onImage?: () => void): HTMLImageElement | null {
   const id = `${kind}|${ink}|${fill}`;
   let img = pictures.get(id);
   if (!img) {
@@ -71,7 +71,7 @@ const smooth = (c: Ctx, pts: Pt[]) => {
 };
 
 /** Draws a door across the origin, its wall running along x. One unit is a cell. */
-export function drawDoor(c: Ctx, d: Pick<Door, 'kind' | 'open' | 'w'>, wall: string, floor: string) {
+export function drawDoor(c: Ctx, d: Pick<Door, 'kind' | 'open' | 'w'> & { a?: number }, wall: string, floor: string) {
   const h = d.w / 2, t = .13, lw = .055;
   c.lineWidth = lw; c.strokeStyle = wall; c.fillStyle = floor; c.lineCap = 'butt'; c.lineJoin = 'miter';
   const gap = () => { c.fillStyle = floor; c.fillRect(-h, -.1, d.w, .2); };
@@ -83,7 +83,9 @@ export function drawDoor(c: Ctx, d: Pick<Door, 'kind' | 'open' | 'w'>, wall: str
   if (d.kind === 'portcullis') { gap(); jambs(); c.fillStyle = wall; for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(-h + .18 + (i * (d.w - .36)) / 4, 0, .05, 0, TAU); c.fill(); } return; }
   if (d.kind === 'secret') {
     if (d.open) { gap(); jambs(); }
-    c.fillStyle = floor; c.beginPath(); c.arc(0, 0, .29, 0, TAU); c.fill(); word('S'); return;
+    else { c.lineWidth = .1; c.beginPath(); c.moveTo(-h, 0); c.lineTo(h, 0); c.stroke(); }
+    c.rotate((-(d.a ?? 0) * Math.PI) / 180);
+    c.fillStyle = floor; c.beginPath(); c.arc(0, 0, .25, 0, TAU); c.fill(); word('S'); return;
   }
   gap(); jambs();
   const w = d.w - .24;

@@ -76,9 +76,11 @@ export function rollTable(table: Table, all: Table[], seed = newSeed(), depth = 
   });
 }
 
+/** A weight and a comma, but not the thousands in "1,000 gp". */
+const WEIGHT = /^(\d+(?:\.\d+)?)\s*,(?!\d{3}\b)\s*(.+)$/;
 /** Reads a table from JSON ({name, rows}) or from lines of text, each "weight,result" or just "result". */
 export function readTable(text: string, name: string): Omit<Table, 'id'> {
-  const clean = (rows: any[]) => rows.map((r) => (typeof r === 'string' ? { text: r, weight: 1 } : { text: String(r?.text ?? ''), weight: Math.max(0, Number(r?.weight ?? 1)) || 1 })).filter((r) => r.text);
+  const clean = (rows: any[]) => rows.map((r) => (typeof r === 'string' ? { text: r, weight: 1 } : { text: String(r?.text ?? ''), weight: Number(r?.weight ?? 1) })).filter((r) => r.text && r.weight > 0);
   if (/^\s*[{[]/.test(text) && !/^\s*\[\[/.test(text)) {
     let j: any;
     try { j = JSON.parse(text); } catch { throw new Error('That table looks like JSON but could not be read.'); }
@@ -87,9 +89,9 @@ export function readTable(text: string, name: string): Omit<Table, 'id'> {
     return { name: j.name || name, rows: clean(rows) };
   }
   const rows = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^weight\s*,/i.test(l)).map((l) => {
-    const m = /^(\d+)\s*,\s*(.+)$/.exec(l);
-    return m ? { weight: Math.max(1, +m[1]!), text: m[2]!.replace(/^"(.*)"$/, '$1').replace(/""/g, '"') } : { weight: 1, text: l };
+    const m = WEIGHT.exec(l);
+    return m ? { weight: +m[1]! || 1, text: m[2]!.replace(/^"(.*)"$/, '$1').replace(/""/g, '"') } : { weight: 1, text: l };
   });
   return { name, rows };
 }
-export const tableText = (t: Table) => t.rows.map((r) => (r.weight > 1 || /^\d+\s*,/.test(r.text) ? `${r.weight}, ${r.text}` : r.text)).join('\n');
+export const tableText = (t: Table) => t.rows.map((r) => (r.weight !== 1 || WEIGHT.test(r.text) ? `${r.weight}, ${r.text}` : r.text)).join('\n');

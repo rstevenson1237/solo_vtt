@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { entranceOf, makeDungeon, makeRegion } from '../lib/generate';
   import { newCampaign, COLOURS, uid, type GameMap } from '../lib/model';
@@ -8,6 +8,7 @@
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   const fresh = app.genNew;
+  onDestroy(() => { app.genNew = false; });
   const rand = () => Math.floor(Math.random() * 99999) + 1;
   let kind = $state<'square' | 'hex'>(untrack(() => (fresh ? 'square' : app.map.kind))), seed = $state(rand()), rooms = $state(9), caves = $state(.15), loops = $state(.3), doors = $state(.6), radius = $state(6), hide = $state(true), look = $state(false);
   let canvas = $state<HTMLCanvasElement>();
@@ -25,9 +26,9 @@
     if (fresh) {
       const c = newCampaign('Untitled campaign', m);
       c.actors = [{ id: uid(), name: 'Party', letter: 'P', color: COLOURS[3]!, side: 'party', fields: { hp: '6/6', ac: '10', hit: 'd20', init: 'd6' }, note: '', mapId: m.id, x: at[0], y: at[1] }];
-      c.timers = [{ id: uid(), name: 'Torch', left: 6, every: 0 }, { id: uid(), name: 'Encounter check', left: 2, every: 2, table: c.tables.find((t) => /wander/i.test(t.name))?.id }];
+      c.timers = [{ id: uid(), name: 'Torch', left: 6, every: 0 }, { id: uid(), name: 'Encounter check', left: 2, every: 2, chance: 1, table: c.tables.find((t) => /wander/i.test(t.name))?.id }];
       app.begin(c);
-    } else app.addMap(m);
+    } else if (hide || kind === 'square') app.enter(m); else app.addMap(m);
     app.genNew = false; app.dialog = '';
   }
   const close = () => { app.genNew = false; app.dialog = app.open ? '' : 'start'; };

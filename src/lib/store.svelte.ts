@@ -1,17 +1,19 @@
 // The app's state: the open campaign, undo, saving to this browser, and what the interface is showing.
 import { produce, type Draft } from 'immer';
 import { createStore, del, get, keys, getMany, setMany } from 'idb-keyval';
-import { LOOKS, TERRAIN, type Look, type ToolId } from './content';
+import { LOOKS, TERRAIN, type Look, type Table, type ToolId } from './content';
 import {
-  clockText, newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type GameMap, type Item, type Pt,
+  clockText, COLOURS, newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type GameMap, type Item, type Pt,
 } from './model';
-import { cellsBetween, hexAt, hexesWithin, hexKey, seenFrom } from './geo';
+import { cellsBetween, hexAt, hexesWithin, hexKey, inRing, itemBox, seenFrom } from './geo';
+import { entranceOf } from './generate';
+import { march, nearestFloor, standing } from './walk';
 import { emptyPool, roll, rollTable, type Pool, type Result } from './dice';
 
 const db = createStore('solo-vtt', 'campaigns');
 export interface Summary { id: string; name: string; changed: number; maps: number; backedUp?: number }
-type Step = Pick<Campaign, 'maps' | 'mapId' | 'actors' | 'tables' | 'clock' | 'timers' | 'fight'>;
-const stepOf = (c: Campaign): Step => ({ maps: c.maps, mapId: c.mapId, actors: c.actors, tables: c.tables, clock: c.clock, timers: c.timers, fight: c.fight });
+type Step = Pick<Campaign, 'maps' | 'mapId' | 'actors' | 'tables' | 'clock' | 'timers' | 'fight' | 'fields' | 'name'>;
+const stepOf = (c: Campaign): Step => ({ maps: c.maps, mapId: c.mapId, actors: c.actors, tables: c.tables, clock: c.clock, timers: c.timers, fight: c.fight, fields: c.fields, name: c.name });
 
 const saved = <T extends object>(key: string, start: T): T => {
   try { return { ...start, ...JSON.parse(localStorage.getItem(key) ?? '{}') }; } catch { return start; }
@@ -20,13 +22,19 @@ const dark = typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-sch
 export type Tab = 'keys' | 'party' | 'tables' | 'journal';
 export type Dialog = '' | 'start' | 'export' | 'generate' | 'find' | 'help' | 'fields';
 
+const partyToken = (): Actor => ({ id: uid(), name: 'Party', letter: 'P', color: COLOURS[3]!, side: 'party', fields: { hp: '6/6', ac: '10', hit: 'd20', init: 'd6' }, note: '', x: 0, y: 0 });
+
 class App {
   doc = $state.raw<Campaign>(newCampaign('Untitled campaign', newMap('square', 'Level 1')));
   /** False until a campaign has been opened or started; nothing is saved before that. */
   open = $state(false);
   ready = $state(false);
   /** Showing a tour scene: nothing is written to this browser until the reader starts something of their own. */
-  demo = false;
+  demo = $state(false);
+  /** The look a tour scene asks for. The reader's own choice is left alone. */
+  demoLook = $state('');
+  /** What is half written in the journal, kept while other pages are open. */
+  writing = $state('');
 
   tool = $state<ToolId>('select');
   selected = $state.raw<string[]>([]);
@@ -50,7 +58,7 @@ class App {
   set = $state(saved('solo-vtt:settings', {
     look: dark ? 'parchment' : 'graph', grid: true, dice3d: true,
     snap: 'cell' as 'cell' | 'half' | 'free',
-    sides: 0, width: 1, brush: 2, autoDoors: false, autoKey: false, eraseBrush: false,
+    sides: 0, width: 1, brush: 2, autoDoors: false, autoKey: false, eraseBrush: false, together: true,
     door: 'door', symbol: 'chest', symbolAngle: 0, terrain: 'forest', site: 'village', lineOf: 0,
     recent: ['plains', 'forest', 'hills', 'mountains', 'swamp', 'water'],
   }));
@@ -59,7 +67,10 @@ class App {
   #undo: Step[] = $state.raw([]);
   #redo: Step[] = $state.raw([]);
   #group = '';
+  #groupAt = 0;
   #timer = 0;
+  /** When the stored copy this tab works from was last changed. */
+  #base = 0;
   #toastTimer = 0;
   #channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('solo-vtt');
 
@@ -67,13 +78,13 @@ class App {
     this.#channel?.addEventListener('message', async (e) => {
       if (e.data === this.doc.id && this.open && this.status !== 'saving') {
         const c = await get<Campaign>(e.data, db);
-        if (c && c.changed > this.doc.changed) { this.doc = c; this.#undo = []; this.#redo = []; this.say('Updated from your other tab.'); }
+        if (c && c.changed > this.doc.changed) { this.doc = c; this.#base = c.changed; this.#undo = []; this.#redo = []; this.say('Updated from your other tab.'); }
       }
     });
   }
 
   get map(): GameMap { return this.doc.maps.find((m) => m.id === this.doc.mapId) ?? this.doc.maps[0]!; }
-  get look(): Look { return LOOKS.find((l) => l.id === this.set.look) ?? LOOKS[0]!; }
+  get look(): Look { return LOOKS.find((l) => l.id === ((this.demo && this.demoLook) || this.set.look)) ?? LOOKS[0]!; }
   get here(): Actor[] { return this.doc.actors.filter((a) => a.mapId === this.map.id); }
   get canUndo() { return this.#undo.length > 0; }
   get canRedo() { return this.#redo.length > 0; }
@@ -84,8 +95,10 @@ class App {
   // ---- changing the campaign ----
   /** Every change goes through here. Changes with the same `group` in a row undo as one. */
   edit(change: (d: Draft<Campaign>) => void, group = '') {
-    const next = produce(this.doc, change);
+    const next = produce(this.doc, (d) => { change(d); }), now = Date.now();
     if (next === this.doc) return;
+    if (now - this.#groupAt > 1500) this.#group = '';
+    this.#groupAt = now; this.#stale();
     if (!group || group !== this.#group) this.#undo = [...this.#undo.slice(-199), stepOf(this.doc)];
     this.#group = group; this.#redo = [];
     this.#put(next);
@@ -94,6 +107,8 @@ class App {
     const id = this.map.id;
     this.edit((d) => change(d.maps.find((m) => m.id === id)!), group);
   }
+  /** An offer to undo is only good until the next change. */
+  #stale() { if (this.toast?.act?.label === 'Undo') this.toast = null; }
   endGroup() { this.#group = ''; }
   undo() { this.#step('#undo'); }
   redo() { this.#step('#redo'); }
@@ -102,8 +117,10 @@ class App {
     if (!step) return;
     const now = stepOf(this.doc);
     if (which === '#undo') { this.#undo = from.slice(0, -1); this.#redo = [...this.#redo, now]; } else { this.#redo = from.slice(0, -1); this.#undo = [...this.#undo, now]; }
-    this.#group = '';
+    this.#group = ''; this.#stale();
+    const was = this.doc.mapId;
     this.#put({ ...this.doc, ...step });
+    if (this.doc.mapId !== was) { this.tool = 'select'; this.peek = false; this.fit(); }
     this.selected = this.selected.filter((id) => this.map.items.some((i) => i.id === id));
   }
   #put(doc: Campaign) {
@@ -113,9 +130,22 @@ class App {
     clearTimeout(this.#timer);
     this.#timer = window.setTimeout(() => this.save(), 500);
   }
-  add(...items: Item[]) { this.editMap((m) => { m.items.push(...items); }); }
+  /** New things on the map. Whatever you draw yourself you have seen, so it is never hidden from you. */
+  add(...items: Item[]) {
+    this.editMap((m) => {
+      m.items.push(...items);
+      if (!m.fog.on) return;
+      for (const i of items) {
+        const [x0, y0, x1, y1] = itemBox(i);
+        if (m.kind === 'hex') { const mid = hexKey(hexAt((x0 + x1) / 2, (y0 + y1) / 2)); m.fog.seen[mid] = 1; }
+        else for (let x = Math.floor(x0); x < x1; x++) for (let y = Math.floor(y0); y < y1; y++) if (i.t !== 'shape' || inRing(i.pts, x + 0.5, y + 0.5)) m.fog.seen[`${x},${y}`] = 1;
+      }
+    });
+  }
+  markBackedUp() { this.#put({ ...this.doc, backedUp: Date.now() }); }
 
   log(type: Entry['type'], title: string, text = '') {
+    this.#group = '';
     this.#put(produce(this.doc, (d) => { d.log.push({ id: uid(), at: Date.now(), clock: d.clock, type, title, text }); }));
   }
 
@@ -131,14 +161,25 @@ class App {
   async save() {
     clearTimeout(this.#timer);
     if (!this.open || this.demo) return;
-    const c = this.doc, meta: Summary = { id: c.id, name: c.name, changed: c.changed, maps: c.maps.length, backedUp: c.backedUp };
+    let c = this.doc;
+    try {
+      // Another tab saved a newer copy since this one was read: keep both rather than write over it.
+      const there = await get<Summary>(`meta:${c.id}`, db);
+      if (there && this.#base && there.changed > this.#base && this.doc.id === c.id) {
+        this.doc = c = { ...this.doc, id: uid(), name: `${this.doc.name} (this tab)` };
+        this.say('This campaign also changed in another tab, so this copy is kept beside it.');
+      }
+    } catch { /* the write below will say what is wrong */ }
+    if (c.id === this.doc.id) c = this.doc;
+    const meta: Summary = { id: c.id, name: c.name, changed: c.changed, maps: c.maps.length, backedUp: c.backedUp };
     try {
       await setMany([[c.id, c], [`meta:${c.id}`, meta]], db);
+      if (this.doc.id === c.id) this.#base = c.changed;
       if (this.doc === c) this.status = 'saved';
       localStorage.setItem('solo-vtt:last', c.id);
       this.#channel?.postMessage(c.id);
     } catch {
-      this.status = 'failed';
+      this.status = 'failed'; this.#timer = window.setTimeout(() => this.save(), 15_000);
       this.say('This browser would not save the campaign. Download a backup so you do not lose it.');
     }
   }
@@ -150,27 +191,38 @@ class App {
   }
   async start() {
     try {
-      const last = localStorage.getItem('solo-vtt:last'), c = last ? await get<Campaign>(last, db) : undefined;
+      // Something broke in the first moments of the last visit: do not walk into the same campaign again unasked.
+      const broke = localStorage.getItem('solo-vtt:broke'), last = broke ? null : localStorage.getItem('solo-vtt:last');
+      localStorage.removeItem('solo-vtt:broke');
+      if (broke) this.say('The last campaign did not open properly, so it was left closed.');
+      const note = () => localStorage.setItem('solo-vtt:broke', '1');
+      addEventListener('error', note); setTimeout(() => removeEventListener('error', note), 3000);
+      const c = last ? await get<Campaign>(last, db) : undefined;
       if (c) this.load(c); else this.dialog = 'start';
     } catch { this.dialog = 'start'; }
     this.ready = true;
   }
   load(c: Campaign) {
     if (this.open && this.status !== 'saved') void this.save();
+    clearTimeout(this.#timer); this.status = 'saved'; this.#base = 0; this.toast = null;
     this.doc = c; this.open = true; this.#undo = []; this.#redo = []; this.#group = '';
     this.selected = []; this.actorId = ''; this.tool = 'select'; this.dialog = ''; this.result = null; this.peek = false;
     this.fit();
   }
+  /** Leaves the tour for good: from here on everything is the reader's own, after a reload too. */
+  #own() { if (this.demo) { this.demo = false; history.replaceState(null, '', location.pathname); } }
   /** Opens a campaign that is not in storage yet, and asks the browser to keep it. */
   begin(c: Campaign) {
-    this.demo = false;
+    this.#own();
     this.load(c);
     void this.save();
     void navigator.storage?.persist?.();
   }
   async openSaved(id: string) {
     const c = await get<Campaign>(id, db);
-    if (c) { this.demo = false; this.load(c); }
+    if (!c) return;
+    this.#own(); this.load(c); this.#base = c.changed;
+    try { localStorage.setItem('solo-vtt:last', id); } catch { /* storage is off */ }
   }
   async forget(id: string) {
     await del(id, db); await del(`meta:${id}`, db);
@@ -182,10 +234,37 @@ class App {
   lookAt: (x: number, y: number) => void = () => {};
   pick(tool: ToolId) { this.tool = tool; if (tool !== 'select') { this.selected = []; } if (tool === 'fog' && !this.map.fog.on) this.say('Exploring is off, so the whole map shows.', { label: 'Hide unexplored', run: () => this.editMap((m) => { m.fog.on = true; }) }); }
   show(tab: Tab) { this.tab = tab; this.panel = true; }
+  pickSymbol(id: string) { if (id !== this.set.symbol) this.set.symbolAngle = 0; this.set.symbol = id; }
+  /** Follows a key to another map. The party comes too if it is here, and arrives at the key that leads back. */
+  travel(mapId: string) {
+    const from = this.doc.mapId, to = this.doc.maps.find((m) => m.id === mapId), going = this.here.filter((a) => a.side === 'party');
+    if (!to || mapId === from) return;
+    if (!going.length) { this.goTo(mapId); return; }
+    const back = to.items.find((i) => i.t === 'key' && i.link === from) as { x: number; y: number } | undefined;
+    const at: Pt = back ? [back.x, back.y] : to.kind === 'hex' ? [0, 0] : entranceOf(to);
+    this.edit((d) => { d.mapId = mapId; }, 'arrive');
+    this.arrive(going.map((a) => a.id), at);
+    this.selected = []; this.actorId = going[0]!.id; this.tool = 'select'; this.peek = false; this.endGroup(); this.fit();
+    this.say(`The party goes to ${to.name}.`, { label: 'Undo', run: () => { this.undo(); this.fit(); } });
+  }
+  /** Stands people round a place on the open map, as part of the change before it. */
+  arrive(ids: string[], at: Pt) {
+    const spots = standing(this.map, nearestFloor(this.map, at), ids.length, this.here.filter((a) => !ids.includes(a.id)).map((a) => [a.x, a.y] as Pt));
+    ids.forEach((id, i) => this.place(id, spots[i] ?? at, undefined, 'arrive', true));
+  }
   goTo(mapId: string) {
     if (mapId === this.doc.mapId) return;
+    this.#group = '';
     this.#put({ ...this.doc, mapId });
     this.selected = []; this.tool = 'select'; this.peek = false; this.fit();
+  }
+  /** Adds a generated map and walks the party in. With nobody to walk, one token stands for everyone. */
+  enter(m: GameMap) {
+    let going = this.here.filter((a) => a.side === 'party').map((a) => a.id);
+    if (!going.length) going = this.doc.actors.filter((a) => a.side === 'party' && !a.mapId).map((a) => a.id);
+    this.edit((d) => { d.maps.push(m as Draft<GameMap>); d.mapId = m.id; if (!d.actors.some((a) => a.side === 'party')) { const a = partyToken(); d.actors.push(a); going = [a.id]; } }, 'arrive');
+    this.arrive(going, entranceOf(m)); this.endGroup();
+    this.selected = []; this.actorId = going[0] ?? ''; this.tool = 'select'; this.fit();
   }
   addMap(m: GameMap) { this.edit((d) => { d.maps.push(m as Draft<GameMap>); d.mapId = m.id; }); this.selected = []; this.tool = 'select'; this.fit(); }
 
@@ -206,25 +285,31 @@ class App {
   }
   /** Time passes: timers run down, and each that ends says so once. */
   pass(minutes: number) {
-    const turns = minutes / 10, ended: { name: string; table?: string }[] = [];
+    const turns = minutes / 10, ended: { name: string; table?: string; chance?: number }[] = [];
     this.edit((d) => {
       d.clock += minutes;
       for (const t of d.timers) {
         if (t.left <= 0) continue;
         t.left -= turns;
-        if (t.left <= 0) { ended.push({ name: t.name, table: t.table }); t.left = t.every ? t.every - ((-t.left) % t.every) : 0; }
+        if (t.left <= 0) { ended.push({ name: t.name, table: t.table, chance: t.chance }); t.left = t.every ? t.every - ((-t.left) % t.every) : 0; }
       }
     });
-    for (const e of ended) this.log('time', e.name, 'Time is up.');
-    const first = ended.find((e) => e.table && this.doc.tables.some((t) => t.id === e.table)) ?? ended[0];
-    if (!first) return;
-    const table = this.doc.tables.find((t) => t.id === first.table);
-    this.say(`${ended.map((e) => e.name).join(' and ')}: time is up.`, table && { label: `Roll ${table.name}`, run: () => { this.rollOn(table.id); this.show('journal'); this.toast = null; } });
+    // A check with a chance is rolled here and now; its table is only offered when something comes of it.
+    const said: string[] = []; let table: Table | undefined;
+    for (const e of ended) {
+      const own = this.doc.tables.find((t) => t.id === e.table), rolled = own && e.chance ? roll({ dice: [6], bonus: 0, mode: 'sum', edge: '' }).total : 0, hit = !rolled || rolled <= e.chance!;
+      const text = !rolled ? 'time is up' : hit ? `${rolled} on a d6, something comes` : `${rolled} on a d6, nothing`;
+      this.log('time', e.name, `${text[0]!.toUpperCase()}${text.slice(1)}.`); said.push(`${e.name}: ${text}.`);
+      if (hit) table ??= own;
+    }
+    if (!said.length) return;
+    this.say(said.join(' '), table && { label: `Roll ${table.name}`, run: () => { this.rollOn(table!.id); this.show('journal'); this.toast = null; } });
   }
   clockText(at = this.doc.clock) { return clockText(at, this.map.kind); }
 
   /** Puts an actor somewhere on the open map, and explores what it can see. `from` is where the move began. */
-  place(id: string, at: Pt, from?: Pt, group = '') {
+  place(id: string, at: Pt, from?: Pt, group = '', quiet = false) {
+    if (!quiet) this.actorId = id;
     this.edit((d) => {
       const a = d.actors.find((x) => x.id === id), m = d.maps.find((x) => x.id === d.mapId)!;
       if (!a) return;
@@ -236,6 +321,22 @@ class App {
         : cellsBetween(from ?? at, at).flatMap((p) => seenFrom(map, p, m.fog.radius));
       for (const s of seen) m.fog.seen[s] = 1;
     }, group);
+  }
+  /** Whether moving this one moves the whole party. In a fight everybody moves alone. */
+  leads(a?: Actor) { return !!a && a.side === 'party' && this.set.together && !this.doc.fight && this.here.filter((x) => x.side === 'party').length > 1; }
+  /** Moves somebody. The party follows its leader: one behind another on a step, gathered round after a longer move. */
+  walk(id: string, to: Pt, step = false) {
+    const a = this.here.find((x) => x.id === id);
+    if (!a) return;
+    const from: Pt = [a.x, a.y], others = this.leads(a) ? this.here.filter((x) => x.side === 'party' && x.id !== id) : [], group = `walk-${uid()}`;
+    this.place(id, to, from, group);
+    if (step && this.map.kind === 'square') for (const [o, p] of march(a, to, others)) { if (o !== id) this.place(o, p, undefined, group, true); }
+    else if (others.length) {
+      const ids = this.map.kind === 'hex' ? [id, ...others.map((o) => o.id)] : others.map((o) => o.id);
+      const taken = this.here.filter((x) => !ids.includes(x.id)).map((x) => [x.x, x.y] as Pt), spots = standing(this.map, to, ids.length, taken);
+      ids.forEach((o, i) => this.place(o, spots[i] ?? to, undefined, group, true));
+    }
+    this.endGroup();
   }
   terrainPicked(id: string) {
     this.set.terrain = id;

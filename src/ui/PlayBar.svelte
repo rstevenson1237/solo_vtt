@@ -1,5 +1,6 @@
 <script lang="ts">
   // Dice and time, always in reach. Rolling options appear only once there are dice to roll.
+  import { untrack } from 'svelte';
   import { app } from '../lib/store.svelte';
   import { emptyPool, SIDES } from '../lib/dice';
   import { TURN, uid, WATCH, DAY } from '../lib/model';
@@ -23,7 +24,7 @@
     clearTimeout(hide); shown = false;
     const show = () => { throwing = false; shown = true; hide = window.setTimeout(() => (shown = false), 7000); };
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!app.set.dice3d || still || r.dice.some((d) => !SIDES.includes(d.sides))) { show(); return; }
+    if (!untrack(() => app.set.dice3d) || still || r.dice.some((d) => !SIDES.includes(d.sides))) { show(); return; }
     throwing = true;
     // The 3D box starts loading with the first die picked. If it is slow or cannot run, the result simply shows.
     void (async () => {
@@ -57,7 +58,7 @@
   {/if}
 
   <div class="dice">
-    {#each SIDES as s}<button class="d" title="Add a d{s === 100 ? '%' : s}. Double-click to roll it at once." aria-label="Add d{s}" data-testid="d{s}" onclick={() => add(s)} ondblclick={() => rollNow()}><svg viewBox="0 0 24 24" width="33" height="33" aria-hidden="true"><polygon points={SHAPE[s]} /><text x="12" y={s === 4 ? 17.500 : 15.500}>{s === 100 ? '%' : s}</text></svg></button>{/each}
+    {#each SIDES as s}<button class="d" title="Add a d{s === 100 ? '%' : s}. Double-click to roll it at once." aria-label="Add d{s}" data-testid="d{s}" onclick={() => add(s)} ondblclick={() => { drop(s); rollNow(); }}><svg viewBox="0 0 24 24" width="33" height="33" aria-hidden="true"><polygon points={SHAPE[s]} /><text x="12" y={s === 4 ? 17.500 : 15.500}>{s === 100 ? '%' : s}</text></svg></button>{/each}
     <button class="btn main roll" disabled={!pool.dice.length || throwing} onclick={rollNow} data-testid="roll">Roll</button>
   </div>
   <span class="sep"></span>
@@ -76,11 +77,12 @@
             <div class="row small"><label class="row">Left <input class="n" type="number" min="0" value={t.left} onchange={(e) => { const v = Math.max(0, +e.currentTarget.value || 0); timer(t.id, (x) => (x.left = v)); }} /></label>
               <label class="row" title="0 means it runs once">Again every <input class="n" type="number" min="0" value={t.every} onchange={(e) => { const v = Math.max(0, +e.currentTarget.value || 0); timer(t.id, (x) => (x.every = v)); }} /></label></div>
             <label class="row small"><span style="white-space:nowrap">Then offer</span><select value={t.table ?? ''} onchange={(e) => { const v = e.currentTarget.value; timer(t.id, (x) => (x.table = v || undefined)); }}><option value="">nothing</option>{#each app.doc.tables as b}<option value={b.id}>{b.name}</option>{/each}</select></label>
+            {#if t.table}<label class="row small">if a d6 rolls <input class="n" aria-label="Comes up on this or less on a d6" type="number" min="1" max="6" value={t.chance ?? 6} onchange={(e) => { const v = Math.max(1, Math.min(6, Math.round(+e.currentTarget.value) || 1)); timer(t.id, (x) => (x.chance = v)); }} /> or less</label>{/if}
           </div>
         {:else}<p class="empty">No timers. Add a torch and you will be told when it goes out.</p>{/each}
         <div class="row wrap"><button class="btn" onclick={() => app.edit((d) => { d.timers.push({ id: uid(), name: 'Torch', left: 6, every: 0 }); })}><Icon name="plus" size={16} />Torch</button>
           <button class="btn" onclick={() => app.edit((d) => { d.timers.push({ id: uid(), name: 'Lantern', left: 24, every: 0 }); })}><Icon name="plus" size={16} />Lantern</button>
-          <button class="btn" onclick={() => app.edit((d) => { d.timers.push({ id: uid(), name: 'Encounter check', left: 2, every: 2, table: d.tables.find((t) => /wander|encounter/i.test(t.name))?.id }); })}><Icon name="plus" size={16} />Repeating check</button></div>
+          <button class="btn" onclick={() => app.edit((d) => { d.timers.push({ id: uid(), name: 'Encounter check', left: 2, every: 2, chance: 1, table: d.tables.find((t) => /wander|encounter/i.test(t.name))?.id }); })}><Icon name="plus" size={16} />Repeating check</button></div>
       {/snippet}
     </Menu>
     <button class="btn" title="Pass one {unit} (.)" onclick={() => app.pass(step)} data-testid="pass">+1 {unit}</button>
@@ -103,6 +105,7 @@
   .face { border: 1px solid var(--line); background: var(--inset); border-radius: 4px; padding: 0 6px; font-weight: 600; } .face small { font-weight: 400; color: var(--dim); margin-left: 3px; } .dropped { opacity: .5; text-decoration: line-through; }
   .band { font-size: .85rem; font-weight: 600; margin-top: 4px; padding: 0 7px; border-radius: 4px; } .success { background: #bfe8cc; color: #174f2b; } .complication { background: #f0dfa8; color: #574205; } .failure { background: #f2b9bd; color: #6f1d25; }
   .card { border: 1px solid var(--line); border-radius: var(--r); padding: 8px; display: grid; gap: 6px; } .n { width: 64px; }
+  @container (max-width: 790px) { .pool { flex-wrap: wrap; justify-content: center; max-width: calc(100cqw + 20px); gap: 4px; } .pool .seg button { padding-inline: 6px; } .play { flex-wrap: wrap; justify-content: center; row-gap: 0; } .play > .sep { display: none; } }
   .short { display: none; } @media (max-width: 1180px) { .timer .cut { display: none; } .short { display: inline; } }
   @media (max-width: 719px) {
     .play { flex-direction: column; border: 0; box-shadow: none; border-radius: 0; width: 100%; padding: 4px 8px; } .play > .sep { display: none; }

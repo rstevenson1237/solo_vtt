@@ -3,7 +3,8 @@ import { contrast } from 'display-engine/ui';
 import { DOORS, LOOKS, OFTEN, SITES, STARTER_TABLES, SYMBOLS, TERRAIN, TOOLS, toolsFor } from '../src/lib/content';
 import { entranceOf, makeDungeon, makeRegion } from '../src/lib/generate';
 import { floorOf, inFloor } from '../src/lib/geo';
-import { batchNames, clockText, newCampaign, newMap, nextKey, readBackup } from '../src/lib/model';
+import { batchNames, clockText, newCampaign, newMap, nextKey } from '../src/lib/model';
+import { readBackup } from '../src/lib/backup';
 import { sampleCampaign } from '../src/lib/sample';
 
 describe('content', () => {
@@ -30,6 +31,21 @@ describe('maps made for you', () => {
     for (let seed = 1; seed <= 25; seed++) { const m = makeDungeon({ seed, rooms: 3 + (seed % 20), caves: (seed % 5) / 4, loops: (seed % 3) / 2, doors: (seed % 4) / 3 }); expect(inFloor(floorOf(m.items), ...entranceOf(m)), `seed ${seed}`).toBe(true); }
   });
   test('regions use known terrain', () => { const m = makeRegion(4, 6); expect(Object.keys(m.hexes)).toHaveLength(127); for (const h of Object.values(m.hexes)) expect(TERRAIN.has(h.t!), h.t).toBe(true); });
+});
+
+describe('damaged and hostile backups', () => {
+  const good = (): any => JSON.parse(JSON.stringify(sampleCampaign()));
+  test.each<[string, (c: any) => void]>([
+    ['no actors', (c) => { c.actors = null; }], ['no timers', (c) => { c.timers = null; }], ['no log', (c) => { delete c.log; }], ['a wall without points', (c) => { c.maps[0].items.push({ t: 'wall', id: 'q' }); }],
+    ['two things with one id', (c) => { c.maps[0].items.push({ ...c.maps[0].items[0] }); }], ['no fog', (c) => { c.maps[0].fog.seen = null; }], ['numbers that are not', (c) => { c.maps[0].items[0].pts = [[null, 1], ['a', 2], [3, 3]]; c.clock = 'soon'; }], ['nonsense throughout', (c) => { for (const k of Object.keys(c)) if (!['format', 'version', 'maps'].includes(k)) c[k] = 7; }],
+  ])('%s', (_, spoil) => {
+    const c = good(); spoil(c); const r = readBackup(JSON.stringify(c)), m = r.maps[0]!;
+    expect(new Set(m.items.map((i) => i.id)).size).toBe(m.items.length); expect(m.items.length).toBeGreaterThan(20);
+    for (const i of m.items) if ('pts' in i) expect(i.pts.flat().every(Number.isFinite)).toBe(true);
+    for (const x of [r.actors, r.timers, r.log, r.tables, r.fields]) expect(Array.isArray(x)).toBe(true);
+    expect(Number.isFinite(r.clock)).toBe(true); expect(floorOf(m.items).length).toBeGreaterThan(0);
+  });
+  test('a colour cannot carry a link', () => { const c = good(); c.actors[0].color = 'url(https://example.com/x.png)'; expect(readBackup(JSON.stringify(c)).actors[0]!.color).toMatch(/^#/); });
 });
 
 describe('campaigns', () => {

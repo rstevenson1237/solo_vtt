@@ -31,8 +31,9 @@
       {#if open === k.id}
         <div class="in">
             <Notes value={k.note} label="Notes for {k.name || `key ${k.n}`}" placeholder="What is here? **bold**, *italic*, - list" save={(v) => set(k.id, (x) => { x.note = v; }, `note-${k.id}`)} />
+            {#if app.doc.tables.length}<select class="stock" aria-label="Roll a table into these notes" value="" onchange={(e) => { const got = app.rollOn(e.currentTarget.value); e.currentTarget.value = ''; if (got) set(k.id, (x) => { x.note = x.note.trim() ? `${x.note.trimEnd()}\n\n${got}` : got; }); }}><option value="">Roll something in…</option>{#each app.doc.tables as t}<option value={t.id}>{t.name}</option>{/each}</select>{/if}
             <div class="row"><label class="row small"><span class="dim">No.</span><input class="num-in" value={k.n} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) set(k.id, (x) => { x.n = v; }); }} /></label><label class="row small grow"><span class="dim" style="white-space:nowrap">Leads to</span><select value={k.link ?? ''} onchange={(e) => { const v = e.currentTarget.value; set(k.id, (x) => { if (v) x.link = v; else delete x.link; }); }}><option value="">nowhere else</option>{#each app.doc.maps.filter((m) => m.id !== app.map.id) as m}<option value={m.id}>{m.name}</option>{/each}</select></label>
-              {#if k.link && app.doc.maps.some((m) => m.id === k.link)}<button class="btn" onclick={() => app.goTo(k.link!)}>Go</button>{/if}
+              {#if k.link && app.doc.maps.some((m) => m.id === k.link)}<button class="btn" onclick={() => app.travel(k.link!)}>Go</button>{/if}
               <button class="icon" aria-label="Delete key {k.n}" title="Delete" onclick={() => { app.selected = []; app.editMap((m) => { m.items = m.items.filter((i) => i.id !== k.id); }); app.say(`Deleted key ${k.n}.`, { label: 'Undo', run: () => app.undo() }); }}><Icon name="trash" size={17} /></button></div>
         </div>
       {/if}
@@ -47,5 +48,5 @@
   ul { list-style: none; display: grid; } li { border-bottom: 1px solid var(--line); } li.open { background: var(--inset); margin: 0 -12px; padding: 0 12px; }
   .head { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; padding: 7px 0; text-align: left; min-height: 44px; }
   .words { flex: 1; min-width: 0; display: grid; } input.name { background: var(--panel); } .n { border: 0; flex: none; background: var(--text); color: var(--panel); min-width: 27px; padding: 1px 6px; border-radius: 6px; text-align: center; font-weight: 600; } .open .n { background: var(--accent); color: var(--accent-text); }
-  .name { font-weight: 600; } .in { display: grid; gap: 8px; padding: 0 0 12px; } .num-in { width: 58px; } .foot { margin-top: 2px; } .peek { line-height: 1.3; }
+  .name { font-weight: 600; } .in { display: grid; gap: 8px; padding: 0 0 12px; } .stock { width: auto; justify-self: start; } .num-in { width: 58px; } .foot { margin-top: 2px; } .peek { line-height: 1.3; }
 </style>

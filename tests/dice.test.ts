@@ -30,6 +30,7 @@ describe('tables', () => {
     expect(rollTable(main, [main, loot], 5)).toMatch(/^A chest: \d+ sp$/);
   });
   test('a table that rolls itself comes to an end', () => { const a = t('a', 'Loop', 'x [[@Loop]]'); expect(rollTable(a, [a], 1).length).toBeLessThan(200); });
+  test('thousands are not weights', () => expect(readTable('1,000 gold\n10,000 gp\n2, 5,000 sp', 'x').rows).toEqual([{ weight: 1, text: '1,000 gold' }, { weight: 1, text: '10,000 gp' }, { weight: 2, text: '5,000 sp' }]));
   test('text survives the editor', () => { const s = '2, Rats\nNothing\n1, 10 torches'; expect(tableText(t('a', 'x', tableText(t('a', 'x', s))))).toBe(tableText(t('a', 'x', s))); });
 });
 

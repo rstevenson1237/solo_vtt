@@ -12,7 +12,7 @@ This is a working prototype of the interface. Expect it to change, and keep back
 - Rooms, corridors, caves, walls, nine kinds of door, dungeon symbols, text and freehand, on squares
 - Terrain, roads, rivers and sites, on hexes
 - Room keys with notes, which can lead from one map to another
-- Unexplored ground that opens up as the party walks, with walls and shut doors blocking the view
+- Unexplored ground that opens up as the party walks, with walls and shut doors blocking the view and the way
 - Party, foes and initiative by side or one by one, with sheet fields you choose
 - 3D dice, random tables, a clock, torches and repeating checks, and a journal that collects all of it
 - Random dungeons and regions, hidden until explored

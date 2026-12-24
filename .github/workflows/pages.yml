@@ -19,7 +19,6 @@ jobs:
       - run: npm run check -- --threshold error
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
       - run: npm run e2e -- --trace off
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }

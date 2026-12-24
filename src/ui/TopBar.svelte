@@ -35,9 +35,10 @@
       <button class="btn plain item" onclick={() => { close(); app.dialog = 'start'; }}><Icon name="file" />New or open…</button>
       <button class="btn plain item" onclick={() => { close(); backup(); }}><Icon name="export" />Download a backup</button>
       <button class="btn plain item" onclick={() => picker.click()}><Icon name="copy" />Open a backup file…</button>
+      <button class="btn plain item" onclick={() => { close(); app.dialog = 'export'; }}><Icon name="image" />Save the map as a picture…</button>
       <hr />
       <fieldset><legend class="small dim">Look</legend>
-        {#each LOOKS as l (l.id)}<button class="btn plain item" aria-pressed={app.set.look === l.id} onclick={() => { app.set.look = l.id; }}><span class="swatch" style:background={l.map.paper} style:border-color={l.map.wall}><i style:background={l.map.floor}></i></span>{l.label}</button>{/each}
+        {#each LOOKS as l (l.id)}<button class="btn plain item" aria-pressed={app.look.id === l.id} onclick={() => { app.demoLook = ''; app.set.look = l.id; }}><span class="swatch" style:background={l.map.paper} style:border-color={l.map.wall}><i style:background={l.map.floor}></i></span>{l.label}</button>{/each}
       </fieldset>
       <label class="check"><input type="checkbox" bind:checked={app.set.dice3d} />Throw 3D dice</label>
       <hr />
@@ -76,12 +77,12 @@
   </Menu>
 
   <span class="grow"></span>
-  <span class="small dim hide status" role="status" data-testid="status">{app.demo ? 'A demo: changes are not kept' : app.status === 'saved' ? 'Saved in this browser' : app.status === 'saving' ? 'Saving…' : ''}</span>
+  <span class="small dim hide status" role="status" data-testid="status">{app.demo ? 'A demo: changes are not kept' : !app.open ? '' : app.status === 'saved' ? 'Saved in this browser' : app.status === 'saving' ? 'Saving…' : ''}</span>
   {#if app.status === 'failed'}<button class="btn" onclick={backup}>Not saved. Download a backup</button>{/if}
   <button class="icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!app.canUndo} onclick={() => app.undo()}><Icon name="undo" /></button>
-  <button class="icon hide" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!app.canRedo} onclick={() => app.redo()}><Icon name="redo" /></button>
+  <button class="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!app.canRedo} onclick={() => app.redo()}><Icon name="redo" /></button>
   <button class="icon" title="Find anything (Ctrl+K)" aria-label="Find anything" onclick={() => (app.dialog = 'find')}><Icon name="find" /></button>
-  <button class="icon hide" title="Save as a picture" aria-label="Save as a picture" onclick={() => (app.dialog = 'export')}><Icon name="export" /></button>
+  <button class="icon hide" title="Save as a picture" aria-label="Save as a picture" onclick={() => (app.dialog = 'export')}><Icon name="image" /></button>
   <button class="icon" title="Notebook (N)" aria-label="Notebook" aria-pressed={app.panel} onclick={() => (app.panel = !app.panel)}><Icon name="panel" /></button>
   <input class="sr" type="file" tabindex="-1" aria-hidden="true" bind:this={picker} onchange={(e) => takeFile(e.currentTarget)} />
   <input class="sr" type="file" accept="image/*" tabindex="-1" aria-hidden="true" bind:this={imagePicker} onchange={image} />

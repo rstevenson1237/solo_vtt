@@ -31,6 +31,6 @@
 </Dialog>
 <style>
   .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .ways button { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 1px; align-items: center; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); } .ways button :global(svg) { grid-row: span 2; color: var(--accent); } .ways button:hover { border-color: var(--accent); } .ways strong { font-size: 1.08rem; font-weight: 600; align-self: end; } .ways span { line-height: 1.3; align-self: start; }
-  .saved { list-style: none; display: grid; max-height: 40vh; overflow: auto; } .saved li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); } .open { flex: 1; min-width: 0; display: grid; justify-items: start; padding: 8px; height: auto; font-weight: 400; } .open strong { font-weight: 600; max-width: 100%; } .open span { white-space: normal; text-align: left; } .foot p { min-width: 200px; }
+  .saved { list-style: none; display: grid; max-height: 40vh; overflow: auto; } .saved li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); } .open { justify-content: start; flex: 1; min-width: 0; display: grid; justify-items: start; padding: 8px; height: auto; font-weight: 400; } .open strong { font-weight: 600; max-width: 100%; } .open span { white-space: normal; text-align: left; } .foot p { min-width: 200px; }
   @media (max-width: 620px) { .ways { grid-template-columns: 1fr; } }
 </style>
