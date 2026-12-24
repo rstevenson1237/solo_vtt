@@ -15,7 +15,8 @@ export interface PaintOptions {
   walls?: boolean; images?: (src: string) => HTMLImageElement | null; onImage?: () => void;
 }
 const TAU = Math.PI * 2;
-export const FONT = 'Jost, "Century Gothic", system-ui, sans-serif';
+/** The type of the look being painted. */
+export let FONT = 'Jost, sans-serif';
 
 // ---- symbol pictures ----
 const pictures = new Map<string, HTMLImageElement>();
@@ -101,6 +102,7 @@ export function drawDoor(c: Ctx, d: Pick<Door, 'kind' | 'open' | 'w'> & { a?: nu
 
 /** Paints a map. Order, bottom to top: rock, image, floor, grid, walls, marks, unexplored ground, tokens, selection. */
 export function paint(c: Ctx, map: GameMap, o: PaintOptions) {
+  FONT = o.look.font;
   const { look: { map: col }, view: v, w, h } = o, dpr = c.getTransform().a, k = v.k;
   const sel = new Set(o.selected);
   const X0 = -v.x / k, Y0 = -v.y / k, X1 = (w - v.x) / k, Y1 = (h - v.y) / k;

@@ -1,10 +1,12 @@
 @font-face { font-family: Jost; src: url('./fonts/Jost.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: Jost; src: url('./fonts/Jost-Italic.woff2') format('woff2'); font-weight: 100 900; font-style: italic; font-display: swap; }
+@font-face { font-family: 'EB Garamond'; src: url('./fonts/EBGaramond.woff2') format('woff2'); font-weight: 400 800; font-display: swap; }
+@font-face { font-family: 'EB Garamond'; src: url('./fonts/EBGaramond-Italic.woff2') format('woff2'); font-weight: 400 800; font-style: italic; font-display: swap; }
 
 :root {
-  /* Colours come from content/looks.kdl; App.svelte sets them. */
+  /* Colours and type come from content/looks.kdl; App.svelte sets them. */
   --hit: 36px; --r: 6px; --lift: 0 1px 2px rgb(0 0 0 / .14), 0 4px 14px rgb(0 0 0 / .1);
-  font: 400 15px/1.4 Jost, "Century Gothic", system-ui, sans-serif; color: var(--text); background: var(--bg);
+  --font: Jost, "Century Gothic", system-ui, sans-serif; font: 400 15px/1.4 var(--font); color: var(--text); background: var(--bg);
   -webkit-text-size-adjust: 100%;
 }
 @media (pointer: coarse) { :root { --hit: 44px; font-size: 16px; } }

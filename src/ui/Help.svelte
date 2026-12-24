@@ -10,6 +10,6 @@
 <Dialog title="Shortcuts and help" wide close={() => (app.dialog = '')}>
   <div class="cols"><section><h3>Tools</h3>{@render list(toolsFor(app.map.kind).flat().map((t) => [t.key, t.label]))}</section><section><h3>Getting round</h3>{@render list(MOVE)}<h3>Playing</h3>{@render list(PLAY)}</section><section><h3>Editing</h3>{@render list(DO)}</section></div>
   <p class="small dim">Your campaigns live in this browser on this device. Clearing the browser's data removes them, and Safari may do so after a week away, so download a backup from the campaign menu.</p>
-  <p class="small dim">Symbols and generated dungeons come from artgen, dice and randomness from display-engine. Type is Jost.</p>
+  <p class="small dim">Symbols and generated dungeons come from artgen, dice and randomness from display-engine. Type is Jost or EB Garamond, by look.</p>
 </Dialog>
 <style>.cols { display: grid; grid-template-columns: .7fr 1.2fr 1.3fr; gap: 24px; } section { display: grid; gap: 6px; align-content: start; } h3 + :global(dl) { margin-bottom: 10px; } dl { margin: 0; } dl div { display: grid; grid-template-columns: minmax(2rem, auto) 1fr; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--line); } dt { font-weight: 600; } dd { margin: 0; text-align: right; color: var(--dim); } @media (max-width: 719px) { .cols { grid-template-columns: 1fr; } }</style>

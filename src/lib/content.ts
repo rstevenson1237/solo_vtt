@@ -45,9 +45,9 @@ export const TERRAIN_FAMILIES = terrainKdl.map((f) => ({
 export const TERRAIN = new Map(TERRAIN_FAMILIES.flatMap((f) => f.items).map((t) => [t.id, t]));
 
 export interface MapColours { paper: string; rock: string; hatch: string; floor: string; wall: string; grid: string; ink: string; select: string; fog: string }
-export interface Look { id: string; label: string; scheme: 'light' | 'dark'; ui: Record<string, string>; map: MapColours }
+export interface Look { id: string; label: string; scheme: 'light' | 'dark'; font: string; ui: Record<string, string>; map: MapColours }
 export const LOOKS: Look[] = looksKdl.map((l) => ({
-  id: l.args[0], label: l.props.label, scheme: l.props.scheme,
+  id: l.args[0], label: l.props.label, scheme: l.props.scheme, font: l.props.font,
   ui: l.children.find((c) => c.name === 'ui')!.props,
   map: l.children.find((c) => c.name === 'map')!.props as unknown as MapColours,
 }));

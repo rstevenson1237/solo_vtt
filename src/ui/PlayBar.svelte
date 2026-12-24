@@ -1,7 +1,7 @@
 <script lang="ts">
   // Dice and time, always in reach. Rolling options appear only once there are dice to roll.
   import { app } from '../lib/store.svelte';
-  import { emptyPool, SIDES } from '../lib/dice';
+  import { EDGES, edgesOf, emptyPool, fitting, SIDES } from '../lib/dice';
   import { isWide, TURN, uid, WATCH, DAY } from '../lib/model';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
@@ -10,8 +10,8 @@
   const step = $derived(wide ? WATCH : TURN), unit = $derived(wide ? 'watch' : 'turn');
   const SHAPE: Record<number, string> = { 4: '12,3 22,20 2,20', 6: '4,4 20,4 20,20 4,20', 8: '12,2 21,12 12,22 3,12', 10: '12,2 21,10 21,14 12,22 3,14 3,10', 12: '12,2 21.500,9 18,20 6,20 2.500,9', 20: '12,2 20.700,7 20.700,17 12,22 3.300,17 3.300,7', 100: '12,2 21,10 21,14 12,22 3,14 3,10' };
   const groups = $derived([...new Set(pool.dice)].sort((a, b) => a - b).map((s) => ({ s, n: pool.dice.filter((d) => d === s).length })));
-  const add = (s: number) => { if (app.set.dice3d) warmDice(); if (pool.dice.length < 20) app.pool = { ...pool, dice: [...pool.dice, s] }; };
-  const drop = (s: number) => { const i = pool.dice.lastIndexOf(s); app.pool = { ...pool, dice: pool.dice.filter((_, n) => n !== i) }; };
+  const add = (s: number) => { if (app.set.dice3d) warmDice(); if (pool.dice.length < 20) app.pool = fitting({ ...pool, dice: [...pool.dice, s] }); };
+  const drop = (s: number) => { const i = pool.dice.lastIndexOf(s); app.pool = fitting({ ...pool, dice: pool.dice.filter((_, n) => n !== i) }); };
   export function rollNow() { if (!pool.dice.length) return; const p = pool; app.pool = emptyPool(); app.rollPool(p); }
   const timer = (id: string, f: (t: any) => void) => app.edit((d) => f(d.timers.find((t) => t.id === id)), `timer-${id}`);
 </script>
@@ -21,8 +21,8 @@
     <div class="pool float pop">
       {#each groups as g}<button class="btn die" title="Take one away" aria-label="{g.n} d{g.s}, take one away" onclick={() => drop(g.s)}>{g.n}d{g.s === 100 ? '%' : g.s}<Icon name="x" size={13} /></button>{/each}
       <div class="seg" role="group" aria-label="Bonus"><button aria-label="Bonus down" onclick={() => (app.pool = { ...pool, bonus: pool.bonus - 1 })}><Icon name="minus" size={15} /></button><button class="num" title="Back to no bonus" aria-label="Bonus {pool.bonus}, reset" onclick={() => (app.pool = { ...pool, bonus: 0 })}>{pool.bonus < 0 ? '−' : '+'}{Math.abs(pool.bonus)}</button><button aria-label="Bonus up" onclick={() => (app.pool = { ...pool, bonus: pool.bonus + 1 })}><Icon name="plus" size={15} /></button></div>
-      <div class="seg" role="group" aria-label="Roll twice">{#each [['adv', 'Best of 2'], ['dis', 'Worst of 2']] as [v, l]}<button aria-pressed={pool.edge === v} onclick={() => (app.pool = { ...pool, edge: pool.edge === v ? '' : (v as any) })}>{l}</button>{/each}</div>
-      {#if pool.dice.length > 1}<div class="seg" role="group" aria-label="Read the dice">{#each [['sum', 'Total'], ['each', 'Each die']] as [v, l]}<button aria-pressed={pool.mode === v} onclick={() => (app.pool = { ...pool, mode: v as any })}>{l}</button>{/each}</div>{/if}
+      <div class="seg" role="group" aria-label="Dice that count">{#each edgesOf(pool) as v}<button aria-pressed={pool.edge === v} title={EDGES[v].hint} aria-label={EDGES[v].hint} onclick={() => (app.pool = { ...pool, edge: pool.edge === v ? '' : v })}>{EDGES[v].label}</button>{/each}</div>
+      {#if pool.dice.length > 1}<div class="seg" role="group" aria-label="Read the dice">{#each [['sum', 'Sum', 'Add the dice together'], ['each', 'Ind', 'Read the dice one by one']] as [v, l, hint]}<button aria-pressed={pool.mode === v} title={hint} aria-label={hint} onclick={() => (app.pool = fitting({ ...pool, mode: v as any }))}>{l}</button>{/each}</div>{/if}
       <button class="icon" aria-label="Clear the dice" title="Clear" onclick={() => (app.pool = emptyPool())}><Icon name="x" /></button>
     </div>
   {/if}
@@ -64,10 +64,10 @@
   .dice, .time { display: flex; align-items: center; gap: 1px; min-width: 0; } .time { gap: 4px; }
   .d { border: 0; background: none; padding: 2px; border-radius: var(--r); min-height: var(--hit); display: grid; place-items: center; }
   .d:hover { background: var(--inset); } .d polygon { fill: var(--inset); stroke: var(--text); stroke-width: 1.3; stroke-linejoin: round; } .d:hover polygon { fill: var(--panel); stroke: var(--accent); }
-  .d text { font: 600 8.500px Jost, sans-serif; text-anchor: middle; fill: var(--text); }
+  .d text { font: 600 8.500px var(--font); text-anchor: middle; fill: var(--text); }
   .roll { margin-left: 6px; }
   .timer { font-weight: 400; padding: 0 7px; max-width: 9.5rem; min-width: 0; } .timer b { font-weight: 700; } .timer.low { color: var(--accent); }
-  .pool { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); }
+  .pool { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; }
   .pool { display: flex; gap: 6px; padding: 6px; align-items: center; width: max-content; max-width: calc(100vw - 16px); }
   .die { padding: 0 8px; gap: 3px; }
   .card { border: 1px solid var(--line); border-radius: var(--r); padding: 8px; display: grid; gap: 6px; } .n { width: 64px; }
