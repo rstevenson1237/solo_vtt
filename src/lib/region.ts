@@ -56,6 +56,8 @@ export function wayIn(m: GameMap): Pt { const k = keysOf(m).find((x) => x.link) 
 /** Adds the maps a campaign does not have yet, takes the setting's creatures as they are now, and joins keys to the maps they lead to, both ways. Returns the region's first map and how many came in. */
 export function joinRegion(c: Campaign, r: Region): { first: string; added: number } {
   const fresh = r.maps.filter((m) => !c.maps.some((x) => x.source === m.source));
+  // A map already here stays as it was left; its keys only learn who is met there now.
+  for (const m of r.maps) for (const k of keysOf(m)) { const old = c.maps.find((x) => x.source === m.source)?.items.find((i): i is Key => i.t === 'key' && i.n === k.n); if (old && k.who) old.who = k.who; }
   c.maps.push(...fresh);
   if (r.creatures.length) c.creatures = [...(c.creatures ?? []).filter((x) => !r.creatures.some((y) => y.name === x.name)), ...r.creatures];
   const book = c.maps.filter((m) => m.source?.startsWith(`${r.book}/`));

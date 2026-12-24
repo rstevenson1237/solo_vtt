@@ -292,7 +292,7 @@ class App {
     let got = { first: '', added: 0 };
     const joined = produce(this.doc, (d) => { got = joinRegion(d as Campaign, r); });
     if (got.added) this.edit((d) => { d.maps = joined.maps as Draft<GameMap>[]; d.mapId = got.first; }, 'arrive');
-    if (joined.creatures) this.#put({ ...this.doc, creatures: joined.creatures });
+    this.#put({ ...this.doc, maps: joined.maps, creatures: joined.creatures });
     this.goTo(got.first); this.selected = []; this.tool = 'select'; this.show('keys'); this.fit();
     const party = this.doc.actors.filter((a) => a.side === 'party'), away = party.some((a) => a.mapId) && !party.some((a) => a.mapId && r.maps.some((m) => m.source === this.doc.maps.find((x) => x.id === a.mapId)?.source));
     if (!party.some((a) => a.mapId)) this.bring(); else this.endGroup();
