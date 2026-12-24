@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { app } from '../lib/store.svelte';
+  import { app, partyToken } from '../lib/store.svelte';
   import { entranceOf, makeDungeon, makeRegion } from '../lib/generate';
-  import { newCampaign, COLOURS, uid, type GameMap } from '../lib/model';
+  import { newCampaign, uid, type GameMap } from '../lib/model';
   import { mapBox, seenFrom, hexesWithin, hexKey } from '../lib/geo';
   import { paint } from '../lib/draw';
   import Dialog from './Dialog.svelte';
@@ -24,8 +24,8 @@
     const m: GameMap = structuredClone(map), at = kind === 'hex' ? [0, 0] as [number, number] : entranceOf(m);
     if (hide) { m.fog.on = true; for (const s of kind === 'hex' ? hexesWithin([0, 0], 1).map(hexKey) : seenFrom(m, at, m.fog.radius)) m.fog.seen[s] = 1; }
     if (fresh) {
-      const c = newCampaign('Untitled campaign', m);
-      c.actors = [{ id: uid(), name: 'Party', letter: 'P', color: COLOURS[3]!, side: 'party', fields: { hp: '6/6', ac: '10', hit: 'd20', init: 'd6' }, note: '', mapId: m.id, x: at[0], y: at[1] }];
+      const c = newCampaign('Untitled campaign', m, app.set.rules);
+      c.actors = [{ ...partyToken(c), mapId: m.id, x: at[0], y: at[1] }];
       c.timers = [{ id: uid(), name: 'Torch', left: 6, every: 0 }, { id: uid(), name: 'Encounter check', left: 2, every: 2, chance: 1, table: c.tables.find((t) => /wander/i.test(t.name))?.id }];
       app.begin(c);
     } else if (hide || kind === 'square') app.enter(m); else app.addMap(m);

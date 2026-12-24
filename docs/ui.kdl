@@ -56,6 +56,18 @@ party {
     newcomers "stand on floor that has been found; foes a few steps off"
     down "when the first counter reaches nothing"
 }
+rules "content/rules.kdl" {
+    choose "when a campaign starts, or in Sheet fields"; default "D&D"
+    change "swaps the fields, keeps your own, and remembers the old numbers"
+    action-dice "setting_builder's rules" {
+        sheet "Level, Action Dice and Status as numbered dots, as on setting_builder's Party page"
+        fight "everybody declares a die, all roll at once, highest first; then declare again"
+        multiple-attack "each die is a turn of its own, with its own action and its own die to lose"
+        lost-dice "yours to take off; a roll that is not a SUCCESS offers to"
+        down "a creature with no dice; a character with more Wounds than Level"
+        characters from="a file from the Party page, or its records in this browser" writes-back=#false
+    }
+}
 rolls {
     rule "one roller"  "Every die the app rolls is thrown on the map: initiative, checks, foes' hit points, tables that fit a die, dice inside a table's rows."
     rule "together"    "Everybody who rolls at the same moment throws at once, each in their own colour with their letters beside the dice."

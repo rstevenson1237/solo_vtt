@@ -1,0 +1,24 @@
+// The rules a campaign can be played by: which fields its sheets start with. The first is what a new campaign uses.
+// type= counter (now/most), number, roll (dice to throw), dice (Action Dice: ready/all, then the die) or text.
+// on= party or foe keeps a field to one side. The first counter or dice field a side has is the one shown on its line.
+rules "dnd" label="D&D" hint="Hit points, armour class and a d20 to hit." {
+    field "hp" label="HP" type="counter" start="6"
+    field "ac" label="AC" type="number" start="10"
+    field "hit" label="To hit" type="roll" start="d20"
+    field "init" label="Initiative" type="roll" start="d6"
+}
+// The campaign rules in setting_builder, campaign/Designer_Notes.md: Action Dice, Status, Armor Types and Creatures.
+rules "action" label="Action Dice" hint="The setting_builder rules: Combat, Skill and Magic dice, Wounds and Madness." {
+    field "level" label="Level" type="number" start="1" on="party"
+    field "combat" label="Combat" type="dice" start="1/1d6" on="party"
+    field "skill" label="Skill" type="dice" start="1/1d6" on="party"
+    field "magic" label="Magic" type="dice" start="1/1d6" on="party"
+    field "ad" label="Action Dice" type="dice" start="1/1d6" on="foe"
+    field "ma" label="Multiple Attack" type="number" start="1" on="foe"
+    field "armor" label="Armor" type="text" start="None"
+    field "wounds" label="Wounds" type="counter" start="0/1" on="party"
+    field "madness" label="Madness" type="counter" start="0/1" on="party"
+    field "luck" label="Luck used" type="counter" start="0/1" on="party"
+    field "special" label="Special" type="text" start="" on="foe"
+    field "conditions" label="Conditions" type="text" start="" on="party"
+}

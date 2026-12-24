@@ -157,3 +157,46 @@ test('print to scale makes a PDF of true-size pages', async ({ page }) => {
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save PDF to print' }).click()]);
   const pdf = (await import('fs')).readFileSync(await file.path()).toString('latin1'); expect(pdf.slice(0, 5)).toBe('%PDF-'); expect(pdf.match(/\/MediaBox \[0 0 (612\.000 792|792\.000 612)\.000\]/g)).toHaveLength(n);
 });
+
+const HERO = { id: 'c1', class: 'Fighter', name: 'Maren', level: 2, dice: { combat: { size: 'd8', pool: 2, ready: 2 }, skill: { size: 'd6', pool: 1, ready: 1 }, magic: { size: 'd4', pool: 1, ready: 1 } }, weapons: ['Longsword'], armorType: { L: true }, wounds: 0, madness: 0, luck: 0, features: [], conditions: [] };
+test('Action Dice: a sheet from the Party page fights a round of Encounter Initiative', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/'); await page.evaluate((h) => localStorage.setItem('referee:test', JSON.stringify({ version: 1, party: [h] })), HERO);
+  await page.getByRole('button', { name: 'Action Dice', exact: true }).click(); await page.getByTestId('start-dungeon').click(); await drag(page, 260, 200, 580, 480);
+  await page.getByRole('tab', { name: 'Party' }).click(); await page.getByRole('button', { name: 'Bring in a character' }).click(); await page.getByRole('button', { name: /Maren/ }).click();
+  await expect(page.getByTestId('toast')).toContainText('Maren came in'); await expect(page.locator('li', { hasText: 'Maren' })).toContainText('2/2d8');
+  await page.getByTestId('sheet-file').setInputFiles({ name: 'Maren.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'character', character: { ...HERO, wounds: 1 } })) });
+  await expect(page.getByTestId('toast')).toContainText('brought up to date'); await expect(page.locator('li', { hasText: 'Maren' })).toHaveCount(1);
+  await page.getByLabel('Kind of foe').fill('Tyrant'); await page.getByLabel('Action Dice each, a number or dice').fill('4d6+1'); await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByLabel('Multiple Attack').fill('2'); await page.keyboard.press('Tab');
+  await page.getByRole('button', { name: 'Start a fight' }).click(); await page.getByLabel('Die Maren declares').selectOption('skill'); await page.locator('.fight').getByRole('button', { name: 'Roll' }).click();
+  await expect(page.getByTestId('result').locator('li')).toHaveCount(2); await expect(page.getByTestId('result').locator('li', { hasText: 'Tyrant' }).locator('b')).toHaveText(/^\d, \d$/);
+  // Two rolls for the Tyrant and one for Maren: three turns, highest first, and either Tyrant row can lose a die.
+  await expect(page.getByText(/roll [12] of 2/)).toHaveCount(2); const n = (await page.getByTitle('Rolled').allTextContents()).map(Number); expect(n).toHaveLength(3); expect(n).toEqual([...n].sort((x, y) => y - x));
+  const next = page.getByRole('button', { name: 'Next', exact: true }); await page.getByRole('button', { name: 'Action Dice down for Tyrant' }).last().click(); await expect(page.getByText('3/4d6+1')).toHaveCount(2);
+  await next.click(); await next.click(); await expect(page.getByText(/^Round 1:/)).toBeVisible(); await next.click(); await expect(page.getByText('Round 2: declare')).toBeVisible();
+  await page.getByRole('button', { name: 'Skill down for Maren' }).click(); await expect(page.locator('li .hp').first()).toContainText('0/1d6');
+  await saved(page); await page.reload(); await page.getByRole('tab', { name: 'Party' }).click(); await expect(page.getByText('Round 2: declare')).toBeVisible();
+});
+test('Action Dice: a sheet has the Party page\'s dots, and a die that fails can be given up', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/?scene=play'); await page.getByRole('tab', { name: 'Party' }).click();
+  await page.getByRole('button', { name: 'Sheet fields…' }).click(); await page.getByRole('button', { name: 'Action Dice', exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click();
+  const maren = page.locator('li', { hasText: 'Maren' }), roll = maren.getByRole('button', { name: 'Roll Skill for Maren' });
+  await maren.getByRole('button', { name: 'Level 3', exact: true }).click(); await maren.getByRole('button', { name: 'Wounds 3' }).click(); await expect(maren.getByLabel('Down', { exact: true })).not.toBeChecked();
+  await maren.getByRole('button', { name: 'Wounds 4' }).click(); await expect(maren.getByLabel('Down', { exact: true })).toBeChecked();
+  const lose = page.getByRole('button', { name: 'Lose the die' });
+  for (let i = 0; i < 40 && !(await lose.isVisible()); i++) { await roll.click(); await expect(page.getByTestId('result')).toContainText(/SUCCESS|COMPLICATION|FAILURE/); }
+  await lose.click(); await expect(maren.getByLabel('Skill dice of Maren')).toHaveValue('0/1d6'); await roll.click(); await expect(page.getByTestId('toast')).toContainText('no Skill dice ready');
+});
+test('success, complication and failure belong to Action Dice, not to D&D', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/?scene=blank');
+  const two = async () => { await page.getByTestId('d6').click(); await page.getByTestId('d6').click(); await page.getByRole('button', { name: 'Each die' }).click(); await page.getByTestId('roll').click(); };
+  await two(); await expect(page.locator('[data-testid=result] .face')).toHaveCount(2); await expect(page.locator('[data-testid=result] .band')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Party' }).click(); await page.getByRole('button', { name: 'Sheet fields…' }).click(); await page.getByRole('button', { name: 'Action Dice', exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click();
+  await two(); await expect(page.locator('[data-testid=result] .band')).toHaveCount(2);
+});
+test('changing the rules of a campaign can be undone', async ({ page }) => {
+  await page.goto('/?scene=play'); await page.getByRole('tab', { name: 'Party' }).click(); await page.getByRole('button', { name: 'Sheet fields…' }).click();
+  await page.getByRole('button', { name: 'Action Dice', exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('li', { hasText: 'Maren' })).toContainText('1/1d6'); await page.keyboard.press('Control+z'); await expect(page.locator('li', { hasText: 'Maren' })).toContainText('7/8');
+});
