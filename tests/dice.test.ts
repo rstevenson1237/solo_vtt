@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Quaternion, Euler } from 'three';
-import { emptyPool, parsePool, poolText, readTable, roll, rollSides, rollTable, type Part, SIDES, tableText } from '../src/lib/dice';
+import { edgesOf, emptyPool, fitting, parsePool, poolText, readTable, roll, rollSides, rollTable, type Part, SIDES, tableText } from '../src/lib/dice';
 import { shapeOf, topOf, valuesFor } from '../src/lib/dice3d';
 
 describe('rolling', () => {
@@ -9,6 +9,15 @@ describe('rolling', () => {
     const n = Array<number>(s).fill(0), each = 400;
     for (let i = 0; i < s * each / 20; i++) for (const d of roll({ ...emptyPool(), dice: Array(20).fill(s) }, i * 7919 + s).dice) n[d.value - 1]!++;
     expect(Math.min(...n)).toBeGreaterThan(each * 0.75); expect(Math.max(...n)).toBeLessThan(each * 1.25);
+  });
+  test('a sum can leave out its lowest or its highest die, and offers only that', () => {
+    for (let s = 1; s < 60; s++) for (const [edge, out] of [['dl', Math.min], ['dh', Math.max]] as const) {
+      const r = roll({ dice: [6, 6, 6, 6], bonus: 1, mode: 'sum', edge }, s), v = r.dice.map((d) => d.value);
+      expect(r.dice.filter((d) => d.dropped)).toEqual([{ sides: 6, value: out(...v), dropped: true }]); expect(r.total).toBe(v.reduce((a, b) => a + b) - out(...v) + 1);
+    }
+    const p = parsePool('4d6 dl')!; expect([p.edge, p.mode, poolText(p)]).toEqual(['dl', 'sum', '4d6, DL']); expect(parsePool('4d6 ind dl')).toBeNull(); expect(parsePool('3d6 ind')?.mode).toBe('each');
+    expect(edgesOf(p)).toEqual(['dl', 'dh']); expect(edgesOf({ ...p, mode: 'each' })).toEqual(['adv', 'dis']); expect(edgesOf({ ...p, dice: [20] })).toEqual(['adv', 'dis']);
+    expect(fitting({ ...p, mode: 'each' }).edge).toBe(''); expect(fitting(p)).toBe(p);
   });
   test('best of two keeps the higher and drops the other', () => {
     for (let s = 1; s < 60; s++) { const r = roll({ dice: [20], bonus: 2, mode: 'sum', edge: 'adv' }, s); expect(r.total).toBe(Math.max(...r.dice.map((d) => d.value)) + 2); expect(r.dice.filter((d) => d.dropped)).toHaveLength(1); }

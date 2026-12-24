@@ -26,7 +26,7 @@
   $effect(() => {
     const s = document.documentElement.style, l = app.look;
     for (const [k, v] of Object.entries(l.ui)) s.setProperty(`--${k}`, v);
-    s.colorScheme = l.scheme;
+    s.setProperty('--font', l.font); s.colorScheme = l.scheme;
   });
   $effect(() => { app.keepSettings(); });
   const query = new URLSearchParams(location.search), asked = query.get('scene'), linked = query.get('open');

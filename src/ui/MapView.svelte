@@ -439,7 +439,7 @@
     return `${num(n)} ${hex ? (n === 1 ? 'hex' : 'hexes') : 'sq'}, ${num(n * map.scale.per)} ${map.scale.unit}`;
   }
   function chip(c: CanvasRenderingContext2D, p: Pt, text: string, px: number) {
-    c.save(); c.translate(p[0] + 12 * px, p[1] + 12 * px); c.scale(px, px); c.font = '500 13px Jost, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+    c.save(); c.translate(p[0] + 12 * px, p[1] + 12 * px); c.scale(px, px); c.font = `500 13px ${app.look.font}`; c.textAlign = 'left'; c.textBaseline = 'middle';
     c.fillStyle = '#16232ee8'; c.beginPath(); c.roundRect(0, 0, c.measureText(text).width + 14, 24, 5); c.fill(); c.fillStyle = '#fff'; c.fillText(text, 7, 13); c.restore();
   }
 
@@ -457,9 +457,10 @@
       const { w, h } = app.size, px = x * app.view.k + app.view.x, py = y * app.view.k + app.view.y;
       if (px > 110 && px < w - 60 && py > 90 && py < h - 110) return;
       app.view = { ...app.view, x: app.size.w / 2 - x * app.view.k, y: app.size.h / 2 - y * app.view.k }; };
-    void document.fonts.load('600 16px Jost').then(() => pics++);
     return () => see.disconnect();
   });
+  // The map is drawn again once its type has loaded.
+  $effect(() => { void document.fonts.load(`600 16px ${app.look.font}`).then(() => pics++); });
   // Leaving a tool drops what it had half drawn.
   $effect(() => { void app.tool; void app.doc.mapId; draft = null; });
   $effect(() => { void app.doc.mapId; typing = null; });
