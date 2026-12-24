@@ -58,3 +58,14 @@ export function setRules(c: Campaign, id: string) {
   c.rules = next.id; c.fields = [...next.fields.map((f) => ({ ...f })), ...own]; delete c.fight;
   for (const a of c.actors) { a.fields = { ...startFields(c.fields, a.side), ...a.fields }; delete a.init; delete a.rolls; delete a.die; }
 }
+
+/** One roll in a round of Encounter Initiative: whose it is, which of theirs, and what it came to. */
+export interface Turn { a: Actor; nth: number; roll: number }
+/** Every roll on the open map, highest first. A creature with Multiple Attack is in it once for each die it rolled. */
+export const roundTurns = (c: Campaign): Turn[] => c.actors.filter((a) => a.mapId === c.mapId && a.init !== undefined)
+  .flatMap((a) => (a.rolls ?? [a.init!]).map((roll, nth) => ({ a, nth, roll }))).sort((x, y) => y.roll - x.roll);
+/** The next roll to act after the one acting now, passing over whoever is down or has left. */
+export function turnAfter(c: Campaign, gone = ''): Turn | undefined {
+  const all = roundTurns(c), at = all.findIndex((t) => t.a.id === c.fight?.who && t.nth === (c.fight?.nth ?? 0));
+  return all.slice(at + 1).find((t) => !t.a.down && t.a.id !== gone);
+}

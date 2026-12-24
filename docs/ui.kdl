@@ -62,6 +62,7 @@ rules "content/rules.kdl" {
     action-dice "setting_builder's rules" {
         sheet "Level, Action Dice and Status as numbered dots, as on setting_builder's Party page"
         fight "everybody declares a die, all roll at once, highest first; then declare again"
+        multiple-attack "each die is a turn of its own, with its own action and its own die to lose"
         lost-dice "yours to take off; a roll that is not a SUCCESS offers to"
         down "a creature with no dice; a character with more Wounds than Level"
         characters from="a file from the Party page, or its records in this browser" writes-back=#false

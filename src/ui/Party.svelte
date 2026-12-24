@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Draft } from 'immer';
   import { app } from '../lib/store.svelte';
   import { batchNames, COLOURS, kindOf, nextLetter, turnOrder, uid, type Actor, type Campaign, type Field, type Pt } from '../lib/model';
-  import { bumped, declared, diceFields, diceText, fieldsFor, readDice, settle, startFields, vital } from '../lib/rules';
+  import { bumped, declared, diceFields, diceText, fieldsFor, readDice, roundTurns, settle, startFields, turnAfter, vital, type Turn } from '../lib/rules';
   import { sheetsHere, tokenOf } from '../lib/sheets';
   import { takeSheetFiles, takeSheets } from '../lib/files';
   import { D6, parsePool, roll, rollSides, type Part, type Pool, type Throw } from '../lib/dice';
@@ -14,13 +15,13 @@
   import Menu from './Menu.svelte';
   import Notes from './Notes.svelte';
   if (app.set.dice3d) warmDice();
-  let open = $state(''), many = $state(1), foe = $state(''), hp = $state(''), picker: HTMLInputElement, picFor = '', fresh = $state.raw<string[]>([]);
+  let open = $state(''), openAt = $state(0), many = $state(1), foe = $state(''), hp = $state(''), picker: HTMLInputElement, picFor = '', fresh = $state.raw<string[]>([]);
   const action = $derived(app.action);
   /** Shown as numbered dots, as on the Party page's sheet. */
   const DOTTED = ['level', 'wounds', 'madness', 'luck'];
   /** While initiative is in the air the panel keeps quiet about who goes first. */
   const fight = $derived(app.doc.fight), hush = $derived(app.throwing), party = $derived(app.doc.actors.filter((a) => a.side === 'party')), foes = $derived(app.doc.actors.filter((a) => a.side === 'foe'));
-  const order = $derived(fight?.mode !== 'each' ? [] : hush || fight.declaring ? app.here : [...turnOrder(app.doc), ...(action ? app.here.filter((a) => a.init === undefined) : [])]), counter = $derived(vital(app.doc.fields, 'foe'));
+  const order = $derived<Partial<Turn>[] & { a: Actor }[]>(fight?.mode !== 'each' ? [] : hush || fight.declaring ? app.here.map((a) => ({ a })) : action ? [...roundTurns(app.doc), ...app.here.filter((a) => a.init === undefined).map((a) => ({ a }))] : turnOrder(app.doc).map((a) => ({ a }))), counter = $derived(vital(app.doc.fields, 'foe'));
   /** Encounter Initiative: everybody declares a die, all roll at once, and the round runs from the highest roll down. */
   const declaring = $derived(!!fight?.declaring);
   let edge = $state<Record<string, Pool['edge']>>({}), sheetPicker: HTMLInputElement;
@@ -33,7 +34,7 @@
   const sideUp = $derived(hush || !fight || fight.mode !== 'side' ? '' : fight.turn === 0 ? fight.first : fight.first === 'party' ? 'foe' : 'party');
   const nowId = $derived(!hush && fight?.mode === 'each' ? (fight.who ?? '') : '');
   const set = (id: string, f: (a: Actor) => void, group = '') => app.edit((d) => f(d.actors.find((a) => a.id === id) as Actor), group);
-  $effect(() => { if (app.actorId) open = app.actorId; });
+  $effect(() => { if (app.actorId && untrack(() => open) !== app.actorId) { open = app.actorId; openAt = 0; } });
   /** Where newcomers turn up: heroes by the party, foes a few steps off, always on floor that has been found. */
   function spots(side: 'party' | 'foe', n: number): Pt[] {
     const v = app.view, lead = app.here.find((a) => a.side === 'party'), mid: Pt = [(app.size.w / 2 - v.x) / v.k, (app.size.h / 2 - v.y) / v.k];
@@ -95,7 +96,7 @@
     };
   }
   /** Lays the dice of the last round aside so everybody can declare again. */
-  const lay = (d: Draft<Campaign>) => { for (const a of d.actors) { delete a.init; delete a.rolls; } delete d.fight!.who; d.fight!.declaring = true; };
+  const lay = (d: Draft<Campaign>) => { for (const a of d.actors) { delete a.init; delete a.rolls; } delete d.fight!.who; delete d.fight!.nth; d.fight!.declaring = true; };
   function encounter() { app.edit((d) => { d.fight = { mode: 'each', round: 1, turn: 0 }; lay(d); }); }
   function rollRound() {
     const parts: (Part & { id: string; best: number; each: number[] })[] = [], out: string[] = [];
@@ -103,7 +104,7 @@
       if (a.down) continue;
       const f = declared(app.doc.fields, a), d = readDice(a.fields[f?.id ?? '']);
       if (!d?.ready) { out.push(a.name); continue; }
-      // A creature with Multiple Attack rolls several of its dice, each a strike of its own.
+      // A creature with Multiple Attack rolls several of its dice, each an action of its own with its own die to lose.
       const many = a.side === 'foe' ? Math.min(d.ready, Math.max(1, parseInt(a.fields.ma ?? '', 10) || 1)) : 1;
       const r = roll({ dice: Array(many).fill(d.sides), bonus: d.bonus, mode: 'each', edge: edge[a.id] ?? '' }), each = r.dice.filter((x) => !x.dropped).map((x) => x.value + d.bonus).sort((x, y) => y - x);
       parts.push({ ...r, bands: [], who: a.name, tag: a.letter, colour: a.color, id: a.id, best: each[0]!, each });
@@ -112,17 +113,21 @@
     const n = app.doc.fight!.round; edge = {};
     app.edit((d) => {
       for (const p of parts) { const a = d.actors.find((x) => x.id === p.id)!; a.init = p.best; if (p.each.length > 1) a.rolls = p.each; }
-      delete d.fight!.declaring; d.fight!.who = turnOrder(d as Campaign)[0]!.id;
+      delete d.fight!.declaring; const [top] = roundTurns(d as Campaign); d.fight!.who = top!.a.id;
     });
     parts.sort((a, b) => b.best - a.best);
     void app.throwDice({ parts, say: `Round ${n}` });
     app.log('fight', `Round ${n}`, `${parts.map((p) => `${p.who} ${p.each.join(' and ')}`).join(', ')}.${out.length ? ` No dice: ${out.join(', ')}.` : ''}`);
   }
-  /** The next one down the order. After the lowest roll, everybody declares for a new round. */
+  /** Hands the round to a roll, or lets everybody declare again when none is left. */
+  function pass(d: Draft<Campaign>, then?: Turn) {
+    const f = d.fight!; delete f.nth;
+    if (then) { f.who = then.a.id; if (then.nth) f.nth = then.nth; } else { f.round++; lay(d); }
+  }
   function nextDown() {
-    const all = turnOrder(app.doc), then = all.slice(all.findIndex((a) => a.id === fight!.who) + 1).find((a) => !a.down);
-    app.edit((d) => { if (then) d.fight!.who = then.id; else { d.fight!.round++; lay(d); } });
-    if (then) app.lookAt(then.x, then.y);
+    const then = turnAfter(app.doc);
+    app.edit((d) => pass(d, then));
+    if (then) app.lookAt(then.a.x, then.a.y);
   }
   function start(mode: 'side' | 'each') {
     if (mode === 'side') {
@@ -158,25 +163,25 @@
   function bump(a: Actor, id: string, by: number) { const f = app.doc.fields.find((x) => x.id === id)!; set(a.id, (x) => { x.fields[id] = bumped(f, x.fields[id] ?? '', by); fell(x, id); }, `bump-${a.id}-${id}`); }
   const fell = (x: Actor, id: string) => settle(app.doc, x, id);
   function rollField(a: Actor, label: string, text: string) { const p = parsePool(text); if (p) app.rollPool(p, `${a.name}, ${label}`); else app.say(`“${text}” is not dice. Try d20+1.`); }
-  function remove(a: Actor) { app.edit((d) => { if (d.fight?.who === a.id) { if (!action) advance(d); else { const all = turnOrder(d as Campaign), at = all.findIndex((x) => x.id === a.id), then = all.slice(at + 1).find((x) => !x.down); if (then) d.fight.who = then.id; else { d.fight.round++; lay(d); } } } d.actors = d.actors.filter((x) => x.id !== a.id); }); if (app.actorId === a.id) app.actorId = ''; app.say(`${a.name} removed.`, { label: 'Undo', run: () => app.undo() }); }
+  function remove(a: Actor) { app.edit((d) => { if (d.fight?.who === a.id) { if (!action) advance(d); else pass(d, turnAfter(app.doc, a.id)); } d.actors = d.actors.filter((x) => x.id !== a.id); }); if (app.actorId === a.id) app.actorId = ''; app.say(`${a.name} removed.`, { label: 'Undo', run: () => app.undo() }); }
 </script>
 
 {#snippet dots(f: Field, a: Actor, n: number, value: number, most: number, put: (v: number) => void)}
   <span class="dots" role="group" aria-label="{f.label} of {a.name}, {value} of {most}">{#each { length: n } as _, i}<button class="num" class:past={i >= most} aria-pressed={i < value} aria-label="{f.label} {i + 1}" onclick={() => put(i + 1 === value ? i : i + 1)}>{i + 1}</button>{/each}</span>
 {/snippet}
-{#snippet card(a: Actor)}
-  <li class:open={open === a.id} class:now={a.id === nowId} class:down={a.down}>
-    <div class="line"><button class="who" aria-expanded={open === a.id} onclick={() => { open = open === a.id ? '' : a.id; if (open && a.mapId === app.map.id) { app.tool = 'select'; app.selected = []; app.actorId = a.id; app.lookAt(a.x, a.y); } }}>
+{#snippet card(a: Actor, nth = 0, roll = a.init)}{@const shown = open === a.id && nth === openAt}
+  <li class:open={shown} class:now={a.id === nowId && nth === (fight?.nth ?? 0)} class:down={a.down}>
+    <div class="line"><button class="who" aria-expanded={shown} onclick={() => { open = shown ? '' : a.id; openAt = nth; if (open && a.mapId === app.map.id) { app.tool = 'select'; app.selected = []; app.actorId = a.id; app.lookAt(a.x, a.y); } }}>
       <span class="disc" class:sq={a.side === 'foe'} style:background-color={a.color} style:border-color={a.color}>{#if a.pic}<img src={a.pic} alt="" />{:else}{a.letter}{/if}</span><span class="cut name">{a.name}</span></button>
-      {#if fight?.mode === 'each' && a.init !== undefined && !hush}<span class="num dim small" title={action ? 'Rolled' : 'Initiative'}>{a.rolls?.join(', ') ?? a.init}</span>{/if}
+      {#if fight?.mode === 'each' && a.init !== undefined && !hush}<span class="num dim small" title={action ? 'Rolled' : 'Initiative'}>{roll}</span>{/if}
       {#each [lineField(a)].filter((f) => !!f) as f}<span class="hp num" title={f.label}><button class="icon tight" aria-label="{f.label} down for {a.name}" onclick={() => bump(a, f.id, -1)}><Icon name="minus" size={14} /></button><b>{hush && fresh.includes(a.id) ? '…' : a.fields[f.id] ?? '–'}</b><button class="icon tight" aria-label="{f.label} up for {a.name}" onclick={() => bump(a, f.id, 1)}><Icon name="plus" size={14} /></button></span>{/each}
     </div>
     {#if action && fight && !hush && !a.down}<div class="row declare small">
       {#if declaring}{#if diceFields(app.doc.fields, a.side).length > 1}<select aria-label="Die {a.name} declares" value={declared(app.doc.fields, a)?.id} onchange={(e) => { const v = e.currentTarget.value; set(a.id, (x) => { x.die = v; }); }}>{#each diceFields(app.doc.fields, a.side) as f}<option value={f.id}>{f.label} {a.fields[f.id]}</option>{/each}</select>{/if}
         <select aria-label="How {a.name} rolls" value={edge[a.id] ?? ''} onchange={(e) => { edge[a.id] = e.currentTarget.value as Pool['edge']; }}><option value="">Normal roll</option><option value="adv">Advantage</option><option value="dis">Disadvantage</option></select>
-      {:else}<span class="dim">{declared(app.doc.fields, a)?.label}{a.init === undefined ? ', not rolled' : ''}</span>{/if}
+      {:else}<span class="dim">{declared(app.doc.fields, a)?.label}{a.init === undefined ? ', not rolled' : a.rolls ? `, roll ${nth + 1} of ${a.rolls.length}` : ''}</span>{/if}
       {#if a.fields.armor && !/^none$/i.test(a.fields.armor)}<span class="dim">{a.fields.armor} armor</span>{/if}</div>{/if}
-    {#if open === a.id}
+    {#if shown}
       <div class="in">
         <div class="row"><input id="who-{a.id}" aria-label="Name" value={a.name} onchange={(e) => rename(a, e.currentTarget.value.trim())} /><input class="let" aria-label="Letters on the token" title="Letters on the token" maxlength="3" value={a.letter} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) set(a.id, (x) => { x.letter = v; x.ownLetter = true; }); }} /></div>
         <div class="fields">{#each fieldsFor(app.doc.fields, a.side) as f (f.id)}{@const d = f.type === 'dice' ? readDice(a.fields[f.id]) : null}
@@ -204,7 +209,7 @@
   <section class="fight"><div class="row"><Icon name="swords" /><strong class="grow">Round {fight.round}{#if sideUp}: {sideUp === 'party' ? 'the party' : 'the foes'}{#if rolls}<span class="small dim rolls">Rolled: {rolls}</span>{/if}{:else if nowId}: {app.doc.actors.find((a) => a.id === nowId)?.name}{:else if hush}: rolling…{:else if declaring}: declare{/if}</strong><button class="btn plain" onclick={end}>End</button><button class="btn main" disabled={hush} onclick={next}>{declaring ? 'Roll' : 'Next'}</button></div>
     {#if action && !hush}<p class="small dim">{declaring ? 'Choose the die each one uses, then all roll at once.' : 'Highest first. In a clash the lower roll loses its die, and a tie costs both.'}</p>{/if}</section>
 {/if}
-{#if fight?.mode === 'each'}<section><h3>{declaring ? 'Who is fighting' : 'In order'}</h3><ul>{#each order as a (a.id)}{@render card(a)}{/each}</ul></section>
+{#if fight?.mode === 'each'}<section><h3>{declaring ? 'Who is fighting' : 'In order'}</h3><ul>{#each order as t (`${t.a.id}-${t.nth ?? 0}`)}{@render card(t.a, t.nth, t.roll)}{/each}</ul></section>
 {:else}
 <section><div class="row"><h3 class="grow">Party</h3>{#if action}<Menu label="Bring in a character" title="From setting_builder's Party page" cls="btn plain" right bind:open={bringing}>{#snippet button()}Bring in…{/snippet}{#snippet children(close)}<span class="small dim">From the Party page</span>{#each sheets as s}<button class="btn plain two" onclick={() => { takeSheets([s]); close(); }}><strong>{s.name}</strong><span class="small dim">{tokenOf(app.doc.actors, s) ? 'Bring up to date' : `Level ${s.fields.level}`}</span></button>{/each}{#if sheets.length > 1}<button class="btn plain" onclick={() => { takeSheets(sheets); close(); }}>All of them</button>{/if}<button class="btn plain" onclick={() => { sheetPicker.click(); close(); }}>An exported character…</button>{/snippet}</Menu>{/if}<button class="btn" onclick={() => add('party', 'New hero')}><Icon name="plus" size={16} />Character</button></div>
   <ul>{#each party as a (a.id)}{@render card(a)}{:else}<p class="empty">Nobody yet. Add a character and a token lands on the map.</p>{/each}</ul></section>

@@ -171,7 +171,10 @@ test('Action Dice: a sheet from the Party page fights a round of Encounter Initi
   await page.getByLabel('Multiple Attack').fill('2'); await page.keyboard.press('Tab');
   await page.getByRole('button', { name: 'Start a fight' }).click(); await page.getByLabel('Die Maren declares').selectOption('skill'); await page.locator('.fight').getByRole('button', { name: 'Roll' }).click();
   await expect(page.getByTestId('result').locator('li')).toHaveCount(2); await expect(page.getByTestId('result').locator('li', { hasText: 'Tyrant' }).locator('b')).toHaveText(/^\d, \d$/);
-  await page.getByRole('button', { name: 'Next', exact: true }).click(); await page.getByRole('button', { name: 'Next', exact: true }).click(); await expect(page.getByText('Round 2: declare')).toBeVisible();
+  // Two rolls for the Tyrant and one for Maren: three turns, highest first, and either Tyrant row can lose a die.
+  await expect(page.getByText(/roll [12] of 2/)).toHaveCount(2); const n = (await page.getByTitle('Rolled').allTextContents()).map(Number); expect(n).toHaveLength(3); expect(n).toEqual([...n].sort((x, y) => y - x));
+  const next = page.getByRole('button', { name: 'Next', exact: true }); await page.getByRole('button', { name: 'Action Dice down for Tyrant' }).last().click(); await expect(page.getByText('3/4d6+1')).toHaveCount(2);
+  await next.click(); await next.click(); await expect(page.getByText(/^Round 1:/)).toBeVisible(); await next.click(); await expect(page.getByText('Round 2: declare')).toBeVisible();
   await page.getByRole('button', { name: 'Skill down for Maren' }).click(); await expect(page.locator('li .hp').first()).toContainText('0/1d6');
   await saved(page); await page.reload(); await page.getByRole('tab', { name: 'Party' }).click(); await expect(page.getByText('Round 2: declare')).toBeVisible();
 });

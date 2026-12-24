@@ -43,7 +43,7 @@ export interface Actor {
   ownLetter?: boolean;
   /** Which Action Dice they declare in a fight, by field. */
   die?: string;
-  /** Every die they rolled this round, when there was more than one. */
+  /** Every die they rolled this round, highest first, when there was more than one. Each is a turn of its own. */
   rolls?: number[];
   /** The Party page's id for the sheet this came from. */
   sheet?: string;
@@ -55,6 +55,8 @@ export interface Entry { id: string; at: number; clock: number; type: 'note' | '
 export interface Fight { mode: 'side' | 'each'; round: number; turn: number; first?: 'party' | 'foe';
   /** Whose turn it is when everybody acts alone. */
   who?: string;
+  /** Which of that one's rolls is acting, for a creature with Multiple Attack. */
+  nth?: number;
   /** Encounter Initiative, before the round's dice are thrown. */
   declaring?: boolean }
 

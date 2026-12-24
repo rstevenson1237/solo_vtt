@@ -3,7 +3,7 @@ import { RULES } from '../src/lib/content';
 import { readBackup } from '../src/lib/backup';
 import { roll } from '../src/lib/dice';
 import { newCampaign, newMap, type Actor } from '../src/lib/model';
-import { bumped, declared, diceText, readDice, setRules, settle, startFields, vital } from '../src/lib/rules';
+import { bumped, declared, diceText, readDice, roundTurns, setRules, settle, startFields, turnAfter, vital } from '../src/lib/rules';
 import { isSheetFile, readSheet, sheetsHere } from '../src/lib/sheets';
 
 const actor = (side: Actor['side'], fields: Record<string, string>): Actor => ({ id: side, name: side, letter: 'X', color: '#23598f', side, fields, note: '', x: 0, y: 0 });
@@ -45,8 +45,16 @@ describe('rules', () => {
     setRules(c, 'action'); expect(c.fields.some((f) => f.id === 'hp')).toBe(false); expect(c.fields.at(-1)!.id).toBe('mine'); expect(c.actors[0]!.fields).toMatchObject({ combat: '1/1d6', mine: 'grim' });
     setRules(c, 'dnd'); expect(c.actors[0]!.fields.hp).toBe('3/8'); expect(c.fields.map((f) => f.id)).toEqual(['hp', 'ac', 'hit', 'init', 'mine']);
   });
+  test('Multiple Attack takes a turn for each die, where that die fell', () => {
+    const c = campaign(), on = (a: Actor, id: string, init: number, rolls?: number[]) => ({ ...a, id, mapId: c.mapId, init, ...(rolls ? { rolls } : {}) });
+    c.actors = [on(actor('party', {}), 'hero', 4), on(actor('foe', {}), 'tyrant', 6, [6, 2]), on(actor('foe', {}), 'rat', 1)]; c.fight = { mode: 'each', round: 1, turn: 0, who: 'tyrant' };
+    expect(roundTurns(c).map((t) => [t.a.id, t.nth, t.roll])).toEqual([['tyrant', 0, 6], ['hero', 0, 4], ['tyrant', 1, 2], ['rat', 0, 1]]);
+    expect(turnAfter(c)!.a.id).toBe('hero'); c.fight.who = 'hero'; expect(turnAfter(c)).toMatchObject({ nth: 1, roll: 2 });
+    c.actors[1]!.down = true; expect(turnAfter(c)!.a.id).toBe('rat'); c.actors[1]!.down = false; expect(turnAfter(c, 'tyrant')!.a.id).toBe('rat');
+    c.fight.who = 'tyrant'; c.fight.nth = 1; expect(turnAfter(c)!.a.id).toBe('rat'); c.fight.who = 'rat'; delete c.fight.nth; expect(turnAfter(c)).toBeUndefined();
+  });
   test('a backup brings back the rules and a round being declared', () => {
-    const c = campaign(); c.actors = [{ ...actor('party', startFields(c.fields, 'party')), die: 'skill', sheet: 'c1' }, { ...actor('foe', startFields(c.fields, 'foe')), init: 5, rolls: [5, 2] }]; c.fight = { mode: 'each', round: 2, turn: 0, first: 'party', declaring: true };
+    const c = campaign(); c.actors = [{ ...actor('party', startFields(c.fields, 'party')), die: 'skill', sheet: 'c1' }, { ...actor('foe', startFields(c.fields, 'foe')), init: 5, rolls: [5, 2] }]; c.fight = { mode: 'each', round: 2, turn: 0, first: 'party', who: 'foe', nth: 1, declaring: true };
     expect(readBackup(JSON.stringify(c))).toEqual(JSON.parse(JSON.stringify(c)));
     expect(readBackup(JSON.stringify({ ...c, rules: 'made-up' })).rules).toBeUndefined();
   });
