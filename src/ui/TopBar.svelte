@@ -64,12 +64,12 @@
         <button class="btn" onclick={() => { addBlank('square'); close(); }}><Icon name="plus" size={16} />Dungeon</button>
         <button class="btn" onclick={() => { addBlank('hex'); close(); }}><Icon name="plus" size={16} />Hex map</button>
         <button class="btn" onclick={() => { close(); app.dialog = 'generate'; }}><Icon name="wand" size={16} />Generate</button>
-        <button class="btn" title="From Dungeondraft, Dungeon Alchemist and others: .dd2vtt, .df2vtt or .uvtt" onclick={() => mapPicker.click()}><Icon name="file" size={16} />Universal VTT…</button>
+        <button class="btn" title="A region from the setting's site, or a Universal VTT map from Dungeondraft, Dungeon Alchemist and others: .dd2vtt, .df2vtt or .uvtt" onclick={() => mapPicker.click()}><Icon name="file" size={16} />Map file…</button>
       </div>
       <hr />
       <span class="small dim">This map</span>
       <label class="field"><span>Name</span><input value={map.name} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) app.editMap((m) => { m.name = v; }); }} /></label>
-      <div class="row"><label class="field grow"><span>One {map.kind === 'hex' ? 'hex' : 'square'} is</span><input type="number" min="1" value={map.scale.per} onchange={(e) => { const v = +e.currentTarget.value; if (v > 0) app.editMap((m) => { m.scale.per = v; }); }} /></label>
+      <div class="row"><label class="field grow"><span>One {map.kind === 'hex' ? 'hex' : 'square'} is</span><input type="number" min="0" step="any" value={map.scale.per} onchange={(e) => { const v = +e.currentTarget.value; if (v > 0) app.editMap((m) => { m.scale.per = v; }); }} /></label>
         <label class="field grow"><span>Unit</span><input value={map.scale.unit} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) app.editMap((m) => { m.scale.unit = v; }); }} /></label></div>
       <label class="check"><input type="checkbox" bind:checked={app.set.grid} />Show the grid</label>
       <label class="check"><input type="checkbox" checked={map.fog.on} onchange={(e) => { const on = e.currentTarget.checked; app.editMap((m) => { m.fog.on = on; }); }} />Hide what is not explored</label>

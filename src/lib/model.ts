@@ -18,6 +18,8 @@ export interface Hex { t?: string; c?: string }
 export interface GameMap {
   id: string; name: string; kind: MapKind;
   scale: { per: number; unit: string };
+  /** The book this map came from and its name there, as setting/id, so that opening it again finds this one. */
+  source?: string;
   items: Item[];
   hexes: Record<string, Hex>;
   /** What has been explored, as "x,y" cells or "q,r" hexes. Only used while `on`. */
@@ -96,10 +98,12 @@ export function newCampaign(name: string, map: GameMap, rules = ''): Campaign {
 }
 
 export const TURN = 10, WATCH = 240, DAY = 1440;
-export function clockText(minutes: number, kind: MapKind) {
+/** Ground crossed by the watch, not by the turn: hexes, and squares measured in miles. */
+export const isWide = (m: GameMap) => m.kind === 'hex' || /^(mi|mile|miles|km)$/i.test(m.scale.unit.trim());
+export function clockText(minutes: number, wide: boolean) {
   const day = Math.floor(minutes / DAY) + 1, m = minutes % DAY;
   const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  return kind === 'hex' ? `Day ${day}, watch ${Math.floor(m / WATCH) + 1}` : `Day ${day}, ${time}`;
+  return wide ? `Day ${day}, watch ${Math.floor(m / WATCH) + 1}` : `Day ${day}, ${time}`;
 }
 
 /** Goblin, or Goblin 1 to 3 for three; numbers already used are skipped. */

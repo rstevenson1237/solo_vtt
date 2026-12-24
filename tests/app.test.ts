@@ -66,6 +66,6 @@ describe('campaigns', () => {
   test('names, numbers and clocks', () => {
     expect(batchNames('Goblin', 3, ['Goblin 1'])).toEqual(['Goblin 2', 'Goblin 3', 'Goblin 4']);
     expect(nextKey({ ...newMap('square', 'x'), items: [{ id: 'a', t: 'key', n: '4', name: '', note: '', x: 0, y: 0 }] })).toBe('5');
-    expect(clockText(580, 'square')).toBe('Day 1, 09:40'); expect(clockText(1440 + 480, 'hex')).toContain('Day 2');
+    expect(clockText(580, false)).toBe('Day 1, 09:40'); expect(clockText(1440 + 480, true)).toContain('Day 2');
   });
 });

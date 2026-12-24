@@ -1,5 +1,7 @@
 // "Make one for me": dungeons from artgen-mapgen (the generator display-engine uses) and simple hex regions.
 import { generateDungeon, layoutDungeon, newDungeon } from 'artgen-mapgen/dungeon/index.js';
+import type { DungeonSpec } from 'artgen-mapgen/dungeon/spec.js';
+import type { DungeonLayout } from 'artgen-mapgen/dungeon/layout.js';
 import { Random } from 'display-engine/core';
 import { SITES } from './content';
 import { band, floorOf, groundOf, hexesWithin, inFloor, hexCentre, hexKey } from './geo';
@@ -9,11 +11,9 @@ export interface DungeonAsk { seed: number; rooms: number; caves: number; loops:
 const pairs = (n: number[]): Pt[] => Array.from({ length: n.length / 2 }, (_, i) => [n[2 * i]!, n[2 * i + 1]!]);
 const DOOR: Record<string, string> = { door: 'door', secret: 'secret', locked: 'locked', portcullis: 'portcullis', arch: 'arch', double: 'double' };
 
-export function makeDungeon(ask: DungeonAsk, name = 'Level 1'): GameMap {
-  const side = Math.round(14 + Math.sqrt(ask.rooms) * 7);
-  const spec = newDungeon('level', { cols: Math.round(side * 1.25), rows: side, seed: ask.seed });
-  spec.gen = { ...spec.gen, rooms: ask.rooms, caves: ask.caves, loops: ask.loops, doors: ask.doors };
-  const made = generateDungeon(spec), at = layoutDungeon(made), items: Item[] = [], map = newMap('square', name);
+/** Turns an artgen dungeon into rooms, passages, inner walls and doors to draw and walk. */
+export function dungeonItems(spec: DungeonSpec): { items: Item[]; at: DungeonLayout } {
+  const at = layoutDungeon(spec), items: Item[] = [];
   for (const c of at.corridors) {
     const line = pairs(c.pts).filter((p, i, a) => !i || p[0] !== a[i - 1]![0] || p[1] !== a[i - 1]![1]);
     items.push({ id: uid(), t: 'shape', form: 'corridor', line, w: c.width, pts: c.outline ? pairs(c.outline) : band(line, c.width) });
@@ -22,7 +22,17 @@ export function makeDungeon(ask: DungeonAsk, name = 'Level 1'): GameMap {
     const f = r.room.shape;
     items.push({ id: uid(), t: 'shape', form: f === 'rect' ? 'rect' : f === 'cave' ? 'cave' : f === 'circle' ? 'round' : 'poly', pts: pairs(r.outline) });
   }
+  // Two floors that touch are one floor here, so the wall between them is drawn as one.
+  for (const p of at.partitions) items.push({ id: uid(), t: 'wall', pts: pairs(p) });
   for (const d of at.doors) items.push({ id: uid(), t: 'door', x: d.x, y: d.y, a: d.angle + 90, kind: DOOR[d.kind] ?? 'door', w: Math.min(d.width, 1) });
+  return { items, at };
+}
+
+export function makeDungeon(ask: DungeonAsk, name = 'Level 1'): GameMap {
+  const side = Math.round(14 + Math.sqrt(ask.rooms) * 7);
+  const spec = newDungeon('level', { cols: Math.round(side * 1.25), rows: side, seed: ask.seed });
+  spec.gen = { ...spec.gen, rooms: ask.rooms, caves: ask.caves, loops: ask.loops, doors: ask.doors };
+  const { items, at } = dungeonItems(generateDungeon(spec)), map = newMap('square', name);
   const rings = floorOf(items), ground = (x: number, y: number) => inFloor(rings, x, y);
   at.rooms.forEach((r, i) => {
     // The number stands above the middle where there is room, and the way in goes beside it.

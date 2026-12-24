@@ -3,16 +3,19 @@ import { produce, type Draft } from 'immer';
 import { createStore, del, get, keys, getMany, setMany } from 'idb-keyval';
 import { LOOKS, TERRAIN, type Look, type Table, type ToolId } from './content';
 import {
-  clockText, COLOURS, newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type GameMap, type Item, type Pt,
+  clockText, COLOURS, isWide, newCampaign, newMap, uid, type Actor, type Campaign, type Entry, type GameMap, type Item, type Pt,
 } from './model';
 import { cellsBetween, hexAt, hexesWithin, hexKey, inRing, itemBox, seenFrom } from './geo';
 import { entranceOf } from './generate';
+import { joinRegion, wayIn, type Region } from './region';
 import { bumped, diceText, readDice, startFields, usesActionDice } from './rules';
 import { march, nearestFloor, standing } from './walk';
 import { D6, emptyPool, roll, rollTable, type Part, type Pool, type Result, type Throw } from './dice';
 
 const db = createStore('solo-vtt', 'campaigns');
-export interface Summary { id: string; name: string; changed: number; maps: number; backedUp?: number }
+export interface Summary { id: string; name: string; changed: number; maps: number; backedUp?: number;
+  /** The books its maps came from. */
+  books?: string[] }
 type Step = Pick<Campaign, 'maps' | 'mapId' | 'actors' | 'tables' | 'clock' | 'timers' | 'fight' | 'fields' | 'name' | 'rules'>;
 const stepOf = (c: Campaign): Step => ({ maps: c.maps, mapId: c.mapId, actors: c.actors, tables: c.tables, clock: c.clock, timers: c.timers, fight: c.fight, fields: c.fields, name: c.name, rules: c.rules });
 
@@ -24,6 +27,9 @@ export type Tab = 'keys' | 'party' | 'tables' | 'journal';
 export type Dialog = '' | 'start' | 'export' | 'generate' | 'find' | 'help' | 'fields';
 
 export const partyToken = (c: Campaign): Actor => ({ id: uid(), name: 'Party', letter: 'P', color: COLOURS[3]!, side: 'party', fields: startFields(c.fields, 'party'), note: '', x: 0, y: 0 });
+
+/** The books a campaign's maps came from. */
+export const booksOf = (c: Campaign) => [...new Set(c.maps.flatMap((m) => (m.source ? [m.source.split('/')[0]!] : [])))];
 
 class App {
   doc = $state.raw<Campaign>(newCampaign('Untitled campaign', newMap('square', 'Level 1')));
@@ -176,7 +182,7 @@ class App {
       }
     } catch { /* the write below will say what is wrong */ }
     if (c.id === this.doc.id) c = this.doc;
-    const meta: Summary = { id: c.id, name: c.name, changed: c.changed, maps: c.maps.length, backedUp: c.backedUp };
+    const meta: Summary = { id: c.id, name: c.name, changed: c.changed, maps: c.maps.length, backedUp: c.backedUp, books: booksOf(c) };
     try {
       await setMany([[c.id, c], [`meta:${c.id}`, meta]], db);
       if (this.doc.id === c.id) this.#base = c.changed;
@@ -271,6 +277,23 @@ class App {
     this.arrive(going, entranceOf(m)); this.endGroup();
     this.selected = []; this.actorId = going[0] ?? ''; this.tool = 'select'; this.fit();
   }
+  /** Stands the whole party at the way into the open map, or one token for them all. */
+  bring() {
+    this.edit((d) => { if (!d.actors.some((a) => a.side === 'party')) d.actors.push(partyToken(this.doc)); }, 'arrive');
+    const ids = this.doc.actors.filter((a) => a.side === 'party').map((a) => a.id);
+    this.arrive(ids, wayIn(this.map)); this.endGroup();
+    this.actorId = ids[0]!; this.tool = 'select'; this.fit();
+  }
+  /** Opens a region in this campaign, bringing in the maps it does not have yet. A party that stands somewhere stays there until asked. */
+  openRegion(r: Region) {
+    let got = { first: '', added: 0 };
+    const joined = produce(this.doc, (d) => { got = joinRegion(d as Campaign, r); });
+    if (got.added) this.edit((d) => { d.maps = joined.maps as Draft<GameMap>[]; d.mapId = got.first; }, 'arrive');
+    this.goTo(got.first); this.selected = []; this.tool = 'select'; this.show('keys'); this.fit();
+    const party = this.doc.actors.filter((a) => a.side === 'party'), away = party.some((a) => a.mapId) && !party.some((a) => a.mapId && r.maps.some((m) => m.source === this.doc.maps.find((x) => x.id === a.mapId)?.source));
+    if (!party.some((a) => a.mapId)) this.bring(); else this.endGroup();
+    this.say(`${r.name} ${got.added ? 'is in' : 'was already here, as you left it'}.${this.map.fog.on ? ' Its rooms show as the party explores.' : ''}`, away ? { label: 'Bring the party in', run: () => this.bring() } : undefined);
+  }
   addMap(m: GameMap) { this.edit((d) => { d.maps.push(m as Draft<GameMap>); d.mapId = m.id; }); this.selected = []; this.tool = 'select'; this.fit(); }
 
   // ---- play ----
@@ -347,7 +370,7 @@ class App {
       this.say(said.join(' '), table && { label: `Roll ${table.name}`, run: () => { void this.rollOn(table!.id); this.show('journal'); } });
     });
   }
-  clockText(at = this.doc.clock) { return clockText(at, this.map.kind); }
+  clockText(at = this.doc.clock) { return clockText(at, isWide(this.map)); }
 
   /** Puts an actor somewhere on the open map, and explores what it can see. `from` is where the move began. */
   place(id: string, at: Pt, from?: Pt, group = '', quiet = false) {

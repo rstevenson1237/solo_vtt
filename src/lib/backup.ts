@@ -30,14 +30,15 @@ function item(i: any, id: string): Item | null {
     default: return null;
   }
 }
-function map(m: any, id: string): GameMap {
+/** One map, rebuilt from whatever was read. */
+export function map(m: any, id: string): GameMap {
   const base = newMap(m.kind === 'hex' ? 'hex' : 'square', str(m.name, 'Map', 200) || 'Map'), own = ids(), cell = /^-?\d{1,5},-?\d{1,5}$/;
   const hexes = Object.fromEntries(Object.entries(m.hexes && typeof m.hexes === 'object' ? m.hexes : {}).slice(0, 100_000).filter(([k, h]) => cell.test(k) && h && typeof h === 'object')
     .map(([k, h]: [string, any]) => [k, { ...(TERRAIN.has(h.t) ? { t: h.t } : {}), ...(typeof h.c === 'string' ? { c: h.c.slice(0, 60) } : {}) }]).filter(([, h]) => Object.keys(h as object).length));
   const seen = Object.fromEntries(Object.keys(m.fog?.seen && typeof m.fog.seen === 'object' ? m.fog.seen : {}).filter((k) => cell.test(k)).map((k) => [k, 1 as const]));
   const im = m.image;
   return {
-    ...base, id, hexes, items: list(m.items).map((i) => item(i, own(i.id))).filter((i): i is Item => !!i),
+    ...base, id, ...(m.source ? { source: str(m.source, '', 200) } : {}), hexes, items: list(m.items).map((i) => item(i, own(i.id))).filter((i): i is Item => !!i),
     scale: { per: num(m.scale?.per, base.scale.per, 0.01), unit: str(m.scale?.unit, base.scale.unit, 30) },
     fog: { on: !!m.fog?.on, radius: num(m.fog?.radius, base.fog.radius, 0, 30), seen },
     // A picture travels inside the file. A link to somewhere else is never followed.

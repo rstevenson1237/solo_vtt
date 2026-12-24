@@ -2,12 +2,12 @@
   // Dice and time, always in reach. Rolling options appear only once there are dice to roll.
   import { app } from '../lib/store.svelte';
   import { emptyPool, SIDES } from '../lib/dice';
-  import { TURN, uid, WATCH, DAY } from '../lib/model';
+  import { isWide, TURN, uid, WATCH, DAY } from '../lib/model';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import { warmDice } from '../lib/dicebox';
-  const pool = $derived(app.pool), hex = $derived(app.map.kind === 'hex');
-  const step = $derived(hex ? WATCH : TURN), unit = $derived(hex ? 'watch' : 'turn');
+  const pool = $derived(app.pool), wide = $derived(isWide(app.map));
+  const step = $derived(wide ? WATCH : TURN), unit = $derived(wide ? 'watch' : 'turn');
   const SHAPE: Record<number, string> = { 4: '12,3 22,20 2,20', 6: '4,4 20,4 20,20 4,20', 8: '12,2 21,12 12,22 3,12', 10: '12,2 21,10 21,14 12,22 3,14 3,10', 12: '12,2 21.500,9 18,20 6,20 2.500,9', 20: '12,2 20.700,7 20.700,17 12,22 3.300,17 3.300,7', 100: '12,2 21,10 21,14 12,22 3,14 3,10' };
   const groups = $derived([...new Set(pool.dice)].sort((a, b) => a - b).map((s) => ({ s, n: pool.dice.filter((d) => d === s).length })));
   const add = (s: number) => { if (app.set.dice3d) warmDice(); if (pool.dice.length < 20) app.pool = { ...pool, dice: [...pool.dice, s] }; };
