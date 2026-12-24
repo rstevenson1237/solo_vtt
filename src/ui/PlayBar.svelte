@@ -22,7 +22,7 @@
       {#each groups as g}<button class="btn die" title="Take one away" aria-label="{g.n} d{g.s}, take one away" onclick={() => drop(g.s)}>{g.n}d{g.s === 100 ? '%' : g.s}<Icon name="x" size={13} /></button>{/each}
       <div class="seg" role="group" aria-label="Bonus"><button aria-label="Bonus down" onclick={() => (app.pool = { ...pool, bonus: pool.bonus - 1 })}><Icon name="minus" size={15} /></button><button class="num" title="Back to no bonus" aria-label="Bonus {pool.bonus}, reset" onclick={() => (app.pool = { ...pool, bonus: 0 })}>{pool.bonus < 0 ? '−' : '+'}{Math.abs(pool.bonus)}</button><button aria-label="Bonus up" onclick={() => (app.pool = { ...pool, bonus: pool.bonus + 1 })}><Icon name="plus" size={15} /></button></div>
       <div class="seg" role="group" aria-label="Roll twice">{#each [['adv', 'Best of 2'], ['dis', 'Worst of 2']] as [v, l]}<button aria-pressed={pool.edge === v} onclick={() => (app.pool = { ...pool, edge: pool.edge === v ? '' : (v as any) })}>{l}</button>{/each}</div>
-      {#if pool.dice.length > 1 || pool.dice[0] === 6}<div class="seg" role="group" aria-label="Read the dice">{#each [['sum', 'Total'], ['each', 'Each die']] as [v, l]}<button aria-pressed={pool.mode === v} onclick={() => (app.pool = { ...pool, mode: v as any })}>{l}</button>{/each}</div>{/if}
+      {#if pool.dice.length > 1}<div class="seg" role="group" aria-label="Read the dice">{#each [['sum', 'Total'], ['each', 'Each die']] as [v, l]}<button aria-pressed={pool.mode === v} onclick={() => (app.pool = { ...pool, mode: v as any })}>{l}</button>{/each}</div>{/if}
       <button class="icon" aria-label="Clear the dice" title="Clear" onclick={() => (app.pool = emptyPool())}><Icon name="x" /></button>
     </div>
   {/if}

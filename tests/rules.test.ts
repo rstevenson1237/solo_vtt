@@ -28,6 +28,7 @@ describe('Action Dice', () => {
 });
 
 describe('rules', () => {
+  test('D&D never reads a die as a success, a complication or a failure', () => { for (const dice of [[6], [6, 6], [20]]) expect(roll({ dice, bonus: 0, mode: 'each', edge: '' }).bands).toEqual([]); });
   test('D&D is what a campaign gets unless it asks', () => { const c = newCampaign('x', newMap('square', 'y')); expect(c.rules).toBeUndefined(); expect(c.fields.map((f) => f.id)).toEqual(['hp', 'ac', 'hit', 'init']); expect(startFields(c.fields, 'foe')).toEqual({ hp: '6/6', ac: '10', hit: 'd20', init: 'd6' }); });
   test('each side has its own sheet', () => {
     const { fields } = campaign();

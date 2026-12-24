@@ -185,6 +185,13 @@ test('Action Dice: a sheet has the Party page\'s dots, and a die that fails can 
   for (let i = 0; i < 40 && !(await lose.isVisible()); i++) { await roll.click(); await expect(page.getByTestId('result')).toContainText(/SUCCESS|COMPLICATION|FAILURE/); }
   await lose.click(); await expect(maren.getByLabel('Skill dice of Maren')).toHaveValue('0/1d6'); await roll.click(); await expect(page.getByTestId('toast')).toContainText('no Skill dice ready');
 });
+test('success, complication and failure belong to Action Dice, not to D&D', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/?scene=blank');
+  const two = async () => { await page.getByTestId('d6').click(); await page.getByTestId('d6').click(); await page.getByRole('button', { name: 'Each die' }).click(); await page.getByTestId('roll').click(); };
+  await two(); await expect(page.locator('[data-testid=result] .face')).toHaveCount(2); await expect(page.locator('[data-testid=result] .band')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Party' }).click(); await page.getByRole('button', { name: 'Sheet fields…' }).click(); await page.getByRole('button', { name: 'Action Dice', exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click();
+  await two(); await expect(page.locator('[data-testid=result] .band')).toHaveCount(2);
+});
 test('changing the rules of a campaign can be undone', async ({ page }) => {
   await page.goto('/?scene=play'); await page.getByRole('tab', { name: 'Party' }).click(); await page.getByRole('button', { name: 'Sheet fields…' }).click();
   await page.getByRole('button', { name: 'Action Dice', exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click();
