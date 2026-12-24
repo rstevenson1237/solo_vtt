@@ -3,6 +3,8 @@
   import { readTable, tableText } from '../lib/dice';
   import { uid } from '../lib/model';
   import Icon from './Icon.svelte';
+  import { warmDice } from '../lib/dicebox';
+  if (app.set.dice3d) warmDice();
   let editing = $state(''), last = $state<Record<string, string>>({}), picker: HTMLInputElement;
   const set = (id: string, f: (t: any) => void) => app.edit((d) => f(d.tables.find((t) => t.id === id)), `table-${id}`);
   function add() { const id = uid(); app.edit((d) => { d.tables.push({ id, name: 'New table', rows: [] }); }); editing = id; }
@@ -14,7 +16,7 @@
 <ul>
   {#each app.doc.tables as t (t.id)}
     <li>
-      <div class="row"><button class="btn grow roll" onclick={() => (last[t.id] = app.rollOn(t.id))}><Icon name="dice" size={18} /><span class="cut">{t.name}</span></button><button class="icon" aria-label="Edit {t.name}" title="Edit" aria-pressed={editing === t.id} onclick={() => (editing = editing === t.id ? '' : t.id)}><Icon name="pen" size={17} /></button></div>
+      <div class="row"><button class="btn grow roll" onclick={async () => { last[t.id] = ''; last[t.id] = await app.rollOn(t.id); }}><Icon name="dice" size={18} /><span class="cut">{t.name}</span></button><button class="icon" aria-label="Edit {t.name}" title="Edit" aria-pressed={editing === t.id} onclick={() => (editing = editing === t.id ? '' : t.id)}><Icon name="pen" size={17} /></button></div>
       {#if last[t.id]}<p class="out pop" role="status">{last[t.id]}</p>{/if}
       {#if editing === t.id}<div class="edit">
         <input aria-label="Table name" value={t.name} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) set(t.id, (x) => (x.name = v)); }} />

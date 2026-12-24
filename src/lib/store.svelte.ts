@@ -8,7 +8,7 @@ import {
 import { cellsBetween, hexAt, hexesWithin, hexKey, inRing, itemBox, seenFrom } from './geo';
 import { entranceOf } from './generate';
 import { march, nearestFloor, standing } from './walk';
-import { emptyPool, roll, rollTable, type Pool, type Result } from './dice';
+import { D6, emptyPool, roll, rollTable, type Part, type Pool, type Result, type Throw } from './dice';
 
 const db = createStore('solo-vtt', 'campaigns');
 export interface Summary { id: string; name: string; changed: number; maps: number; backedUp?: number }
@@ -49,8 +49,12 @@ class App {
   timersOpen = $state(false);
   /** The generator is starting a campaign, not adding a map to this one. */
   genNew = false;
-  result = $state.raw<Result | null>(null);
-  resultAt = $state(0);
+  /** The throws being played, one after another. Result.svelte acts them out and calls land(). */
+  throws = $state.raw<Throw[]>([]);
+  /** From the throw until the dice lie still. What they decided is already saved, but nothing on screen gives it away. */
+  throwing = $state(false);
+  throwAt = 0;
+  #landed: (() => void)[] = [];
   focusKey = $state('');
   view = $state.raw({ x: 0, y: 0, k: 36 });
   size = $state.raw({ w: 800, h: 600 });
@@ -206,7 +210,7 @@ class App {
     if (this.open && this.status !== 'saved') void this.save();
     clearTimeout(this.#timer); this.status = 'saved'; this.#base = 0; this.toast = null;
     this.doc = c; this.open = true; this.#undo = []; this.#redo = []; this.#group = '';
-    this.selected = []; this.actorId = ''; this.tool = 'select'; this.dialog = ''; this.result = null; this.peek = false;
+    this.selected = []; this.actorId = ''; this.tool = 'select'; this.dialog = ''; this.throws = []; this.land(); this.peek = false;
     this.fit();
   }
   /** Leaves the tour for good: from here on everything is the reader's own, after a reload too. */
@@ -269,21 +273,33 @@ class App {
   addMap(m: GameMap) { this.edit((d) => { d.maps.push(m as Draft<GameMap>); d.mapId = m.id; }); this.selected = []; this.tool = 'select'; this.fit(); }
 
   // ---- play ----
+  /** Every die in the app is thrown here. Resolves when the last throw has landed. */
+  throwDice(...throws: Throw[]): Promise<void> {
+    this.land();
+    if (!throws.some((t) => t.parts.length)) return Promise.resolve();
+    this.throws = throws; this.throwAt = Date.now(); this.throwing = true;
+    return new Promise((ok) => { this.#landed.push(ok); });
+  }
+  land() { this.throwing = false; for (const ok of this.#landed.splice(0)) ok(); }
+  /** Journal lines written since the dice left the hand wait until they land. */
+  hushed(e: Entry) { return this.throwing && e.at >= this.throwAt; }
+
   rollPool(pool: Pool, why = ''): Result {
     const r = roll(pool);
-    this.result = why ? { ...r, text: `${why}: ${r.text}` } : r;
-    this.resultAt = Date.now();
+    void this.throwDice({ parts: [why ? { ...r, text: `${why}: ${r.text}` } : r], say: '' });
     this.log('roll', `${why || r.text} → ${r.title}`, r.dice.map((d) => `${d.dropped ? '(' : ''}${d.value}${d.dropped ? ')' : ''}`).join(' '));
     return r;
   }
-  rollOn(tableId: string) {
+  /** Rolls a table and gives its text once any dice have landed. */
+  async rollOn(tableId: string): Promise<string> {
     const t = this.doc.tables.find((x) => x.id === tableId);
     if (!t) return '';
-    const text = rollTable(t, this.doc.tables);
+    const parts: Part[] = [], text = rollTable(t, this.doc.tables, undefined, 0, parts), landed = this.throwDice({ parts, say: text });
     this.log('table', t.name, text);
+    await landed;
     return text;
   }
-  /** Time passes: timers run down, and each that ends says so once. */
+  /** Time passes: timers run down, and each that ends says so once. Checks with a chance are all rolled together. */
   pass(minutes: number) {
     const turns = minutes / 10, ended: { name: string; table?: string; chance?: number }[] = [];
     this.edit((d) => {
@@ -294,16 +310,22 @@ class App {
         if (t.left <= 0) { ended.push({ name: t.name, table: t.table, chance: t.chance }); t.left = t.every ? t.every - ((-t.left) % t.every) : 0; }
       }
     });
+    if (!ended.length) return;
     // A check with a chance is rolled here and now; its table is only offered when something comes of it.
-    const said: string[] = []; let table: Table | undefined;
+    const said: string[] = [], lines: [string, string][] = [], parts: Part[] = []; let table: Table | undefined;
     for (const e of ended) {
-      const own = this.doc.tables.find((t) => t.id === e.table), rolled = own && e.chance ? roll({ dice: [6], bonus: 0, mode: 'sum', edge: '' }).total : 0, hit = !rolled || rolled <= e.chance!;
-      const text = !rolled ? 'time is up' : hit ? `${rolled} on a d6, something comes` : `${rolled} on a d6, nothing`;
-      this.log('time', e.name, `${text[0]!.toUpperCase()}${text.slice(1)}.`); said.push(`${e.name}: ${text}.`);
+      const own = this.doc.tables.find((t) => t.id === e.table), r = own && e.chance ? roll(D6) : undefined, hit = !r || r.total <= e.chance!;
+      if (r) parts.push({ ...r, who: e.name, tag: ended.length > 1 ? e.name : undefined });
+      const text = !r ? 'time is up' : hit ? `${r.total} on a d6, something comes` : `${r.total} on a d6, nothing`;
+      lines.push([e.name, `${text[0]!.toUpperCase()}${text.slice(1)}.`]); said.push(`${e.name}: ${text}.`);
       if (hit) table ??= own;
     }
-    if (!said.length) return;
-    this.say(said.join(' '), table && { label: `Roll ${table.name}`, run: () => { this.rollOn(table!.id); this.show('journal'); this.toast = null; } });
+    const landed = this.throwDice({ parts, say: '' }), id = this.doc.id;
+    for (const [name, text] of lines) this.log('time', name, text);
+    void landed.then(() => {
+      if (this.doc.id !== id) return;
+      this.say(said.join(' '), table && { label: `Roll ${table.name}`, run: () => { void this.rollOn(table!.id); this.show('journal'); } });
+    });
   }
   clockText(at = this.doc.clock) { return clockText(at, this.map.kind); }
 

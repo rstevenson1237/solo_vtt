@@ -6,8 +6,13 @@ export const SIDES = [4, 6, 8, 10, 12, 20, 100];
 export interface Pool { dice: number[]; bonus: number; mode: 'sum' | 'each'; edge: '' | 'adv' | 'dis' }
 export interface Die { sides: number; value: number; dropped: boolean }
 export interface Result { pool: Pool; dice: Die[]; total: number; title: string; text: string; bands: string[] }
+/** One roller's share of a throw. `tag` is the letter beside the dice, so telling them apart never needs the colour. */
+export interface Part extends Result { who?: string; tag?: string; colour?: string }
+/** Dice thrown together, by one hand or by everybody at once. `say` is what came of it. */
+export interface Throw { parts: Part[]; say: string }
 
 export const emptyPool = (): Pool => ({ dice: [], bonus: 0, mode: 'sum', edge: '' });
+export const D6: Pool = { dice: [6], bonus: 0, mode: 'sum', edge: '' };
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 const signed = (n: number) => (n ? (n < 0 ? ` − ${-n}` : ` + ${n}`) : '');
 
@@ -41,6 +46,13 @@ export function roll(pool: Pool, seed = newSeed()): Result {
   return { pool, dice, total, title, text: poolText(pool), bands };
 }
 
+/** Both sides throw a d6 together, and again after a tie. The last throw is the one that counts. */
+export function rollSides(one: () => Result = () => roll(D6)): { party: Result; foe: Result }[] {
+  const out: { party: Result; foe: Result }[] = [];
+  do out.push({ party: one(), foe: one() }); while (out[out.length - 1]!.party.total === out[out.length - 1]!.foe.total);
+  return out;
+}
+
 /** Reads "2d6+1", "d20 adv" or "3d6 each". Null when it is not dice. */
 export function parsePool(text: string): Pool | null {
   const p = emptyPool();
@@ -59,20 +71,29 @@ export function parsePool(text: string): Pool | null {
   return p.dice.length ? p : null;
 }
 
-/** Rolls a table, filling [[2d6]] with a roll and [[@Name]] with a row of another table. */
-export function rollTable(table: Table, all: Table[], seed = newSeed(), depth = 0): string {
+/**
+ * Rolls a table, filling [[2d6]] with a roll and [[@Name]] with a row of another table. Every die it uses is added to
+ * `thrown`. A table whose weights add up to the size of a real die is read with that die.
+ */
+export function rollTable(table: Table, all: Table[], seed = newSeed(), depth = 0, thrown: Part[] = []): string {
   const rnd = new Random(seed), sum = table.rows.reduce((n, r) => n + r.weight, 0);
   if (!table.rows.length || sum <= 0) return 'This table has no rows.';
   let at = rnd.next() * sum;
+  if (SIDES.includes(sum) && table.rows.every((r) => Number.isInteger(r.weight))) {
+    const r = roll({ ...D6, dice: [sum] }, rnd.int(0, 2 ** 31));
+    thrown.push({ ...r, who: table.name }); at = r.total - 1;
+  }
   const row = table.rows.find((r) => (at -= r.weight) < 0) ?? table.rows[table.rows.length - 1]!;
   return row.text.replace(/\[\[(.+?)\]\]/g, (whole, inner: string) => {
     const name = /^(?:@|table:)(.+)$/i.exec(inner)?.[1]?.trim().toLowerCase();
     if (name) {
       const next = all.find((t) => t.name.toLowerCase() === name);
-      return next && depth < 6 ? rollTable(next, all, rnd.int(0, 2 ** 31), depth + 1) : whole;
+      return next && depth < 6 ? rollTable(next, all, rnd.int(0, 2 ** 31), depth + 1, thrown) : whole;
     }
     const pool = parsePool(inner);
-    return pool ? String(roll(pool, rnd.int(0, 2 ** 31)).total) : whole;
+    if (!pool) return whole;
+    const r = roll(pool, rnd.int(0, 2 ** 31)); thrown.push({ ...r, who: r.text });
+    return String(r.total);
   });
 }
 

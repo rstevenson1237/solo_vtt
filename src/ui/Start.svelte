@@ -26,7 +26,7 @@
     <button onclick={() => begin('hex')} data-testid="start-hex"><Icon name="hexagon" size={30} /><strong>Hex map</strong><span class="dim">Paint a region and travel it by the watch.</span></button>
     <button onclick={() => app.begin(sampleCampaign())} data-testid="start-sample"><Icon name="eye" size={30} /><strong>Look round a finished one</strong><span class="dim">The Sunless Vault: seven rooms, three heroes, one torch.</span></button>
   </div>
-  <div class="row wrap foot"><p class="small dim grow">No account and no server. Your work is kept in this browser, so download a backup now and then.</p><button class="btn" onclick={() => picker.click()}>Open a backup file…</button></div>
+  <div class="row wrap foot"><p class="small dim grow">No account and no server. Your work is kept in this browser, so download a backup now and then.</p><button class="btn" onclick={() => picker.click()}>Open a backup or map file…</button></div>
   <input class="sr" type="file" tabindex="-1" aria-hidden="true" bind:this={picker} onchange={(e) => takeFile(e.currentTarget)} />
 </Dialog>
 <style>

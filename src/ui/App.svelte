@@ -15,10 +15,11 @@
   import Help from './Help.svelte';
   import Fields from './Fields.svelte';
   import Icon from './Icon.svelte';
+  import Result from './Result.svelte';
   let before: typeof app.tool = 'select';
   /** On a phone the drawing tool is put down while the dice are out, and picked up again after. */
   function swap(to: 'draw' | 'play') { if (to === low) return; if (to === 'play') { before = app.tool; if (app.tool !== 'select') app.pick('select'); } else if (before !== 'select') app.pick(before); low = to; }
-  let view = $state<MapView>(), play = $state<PlayBar>(), low = $state<'draw' | 'play'>('draw');
+  let view = $state<MapView>(), play = $state<PlayBar>(), low = $state<'draw' | 'play'>('draw'), barHeight = $state(0);
 
   $effect(() => {
     const s = document.documentElement.style, l = app.look;
@@ -71,8 +72,11 @@
       <div class="opts" class:off={low !== 'draw'}>{#if view}<Options act={view} />{/if}</div>
       <div class="zoom float"><button class="icon" aria-label="Zoom out" title="Zoom out (-)" onclick={() => view?.zoom(.8)}><Icon name="minus" size={17} /></button><button class="icon" aria-label="Show the whole map" title="Show the whole map (0)" onclick={() => app.fit()}><Icon name="fit" size={17} /></button><button class="icon" aria-label="Zoom in" title="Zoom in (+)" onclick={() => view?.zoom(1.25)}><Icon name="plus" size={17} /></button></div>
       {#if app.peek && app.map.fog.on}<button class="btn peek" onclick={() => (app.peek = false)}><Icon name="eye" size={17} />Peeking at the whole map. Stop</button>{/if}
-      <div class="playbar" class:off={low !== 'play'}><PlayBar bind:this={play} /></div>
-      {#if app.toast}<div class="toast pop" role="status" data-testid="toast"><span>{app.toast.text}</span>{#if app.toast.act}<button onclick={() => { const a = app.toast?.act; app.toast = null; a?.run(); }}>{app.toast.act.label}</button>{/if}</div>{/if}
+      <div class="playbar" class:off={low !== 'play'} bind:clientHeight={barHeight}><PlayBar bind:this={play} /></div>
+      <div class="news" class:pooled={app.pool.dice.length > 0} style:--bar="{barHeight}px">
+        {#if app.toast}<div class="toast pop" role="status" data-testid="toast"><span>{app.toast.text}</span>{#if app.toast.act}<button onclick={() => { const a = app.toast?.act; app.toast = null; a?.run(); }}>{app.toast.act.label}</button>{/if}</div>{/if}
+        <Result />
+      </div>
       <div class="lowtabs" role="group" aria-label="Draw or play"><button aria-pressed={low === 'draw'} onclick={() => swap('draw')}><Icon name="pen" size={18} />Draw</button><button aria-pressed={low === 'play'} onclick={() => swap('play')}><Icon name="dice" size={18} />Dice and time</button></div>
     </div>
     {#if app.panel}<div class="side"><Panel /></div>{/if}
@@ -88,14 +92,16 @@
   .playbar { position: absolute; bottom: 10px; left: 130px; right: 10px; display: flex; justify-content: center; pointer-events: none; z-index: 11; } .playbar > :global(*) { pointer-events: auto; }
   @media (min-width: 720px) { .playbar { container-type: inline-size; } }
   .zoom { position: absolute; left: 10px; bottom: 10px; display: flex; } .peek { position: absolute; right: 10px; top: 10px; background: var(--accent); color: var(--accent-text); border: 0; z-index: 13; } .peek:hover { background: var(--accent) !important; }
-  .toast { position: absolute; left: 50%; bottom: 128px; translate: -50% 0; background: var(--text); color: var(--panel); border-radius: 8px; padding: 9px 14px; display: flex; gap: 14px; align-items: center; z-index: 30; max-width: min(560px, calc(100% - 20px)); box-shadow: var(--lift); } .toast button { border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; min-height: 28px; color: inherit; }
+  /* What just happened, stacked over the dice bar, and over the notebook where that covers the map. */
+  .news { position: absolute; left: 130px; right: 10px; bottom: calc(var(--bar) + 18px); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 30; pointer-events: none; } .news.pooled { bottom: calc(var(--bar) + 76px); }
+  .toast { pointer-events: auto; background: var(--text); color: var(--panel); border-radius: 8px; padding: 9px 14px; display: flex; gap: 14px; align-items: center; max-width: min(560px, 100%); box-shadow: var(--lift); } .toast button { border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; min-height: 28px; color: inherit; }
   .lowtabs { display: none; }
   @media (max-width: 999px) { .side { position: absolute; right: 0; top: 48px; bottom: 0; box-shadow: var(--lift); } }
   @media (max-width: 719px) {
     main { flex-direction: column; } .side { left: 0; width: auto; border: 0; } .stage { display: flex; flex-direction: column; }
     .stage > :global(.host) { position: relative !important; inset: auto !important; flex: 1; }
     .dock, .opts, .playbar { position: static; pointer-events: auto; } .dock { order: 3; border-top: 1px solid var(--line); background: var(--panel); } .opts { order: 2; flex-direction: column; } .playbar { order: 4; position: relative; inset: 0; background: var(--panel); border-top: 1px solid var(--line); } .off { display: none; }
-    .zoom { display: none; } .toast { bottom: 170px; width: max-content; }
+    .zoom { display: none; } .news { left: 8px; right: 8px; bottom: calc(var(--bar) + 60px); } .news.pooled { bottom: calc(var(--bar) + 150px); }
     .lowtabs { order: 5; display: grid; grid-template-columns: 1fr 1fr; background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); } .lowtabs button { min-height: 44px; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; color: var(--dim); } .lowtabs button[aria-pressed='true'] { color: var(--text); box-shadow: inset 0 3px var(--accent); }
   }
 </style>

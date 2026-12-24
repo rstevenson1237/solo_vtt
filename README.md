@@ -14,9 +14,11 @@ This is a working prototype of the interface. Expect it to change, and keep back
 - Room keys with notes, which can lead from one map to another
 - Unexplored ground that opens up as the party walks, with walls and shut doors blocking the view and the way
 - Party, foes and initiative by side or one by one, with sheet fields you choose
-- 3D dice, random tables, a clock, torches and repeating checks, and a journal that collects all of it
+- Maps from Dungeondraft, Dungeon Alchemist and others (`.dd2vtt`, `.df2vtt`, `.uvtt`), with their walls and doors
+- Pictures on tokens
+- 3D dice for everything the app rolls, thrown together when several people roll at once; random tables, a clock, torches and repeating checks, and a journal that collects all of it
 - Random dungeons and regions, hidden until explored
-- PNG pictures of a map, and backup files
+- PNG pictures of a map, PDFs to print at a true scale such as one inch to a square, and backup files
 
 ## Run it
 

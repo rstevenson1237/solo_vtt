@@ -1,7 +1,7 @@
 // Draws a map on a 2D canvas: the screen, exports and thumbnails all come through paint().
 import { SITES, SYMBOLS, TERRAIN, type Look } from './content';
 import type { Actor, Door, GameMap, Item, Key, Pt } from './model';
-import { floorOf, hexAt, hexCentre, hexCorners, hexKey, hexOf, itemBox, letsSight } from './geo';
+import { floorOf, groundOf, hexAt, hexCentre, hexCorners, hexKey, hexOf, itemBox, letsSight } from './geo';
 import { drawGlyphs } from './hexart';
 
 type Ctx = CanvasRenderingContext2D;
@@ -10,7 +10,9 @@ export interface PaintOptions {
   look: Look; w: number; h: number; view: View;
   grid?: boolean; keys?: boolean; tokens?: Actor[]; selected?: string[]; actorId?: string; turnIds?: string[];
   /** 0 to 1: how solid unexplored ground is. */
-  fog?: number; images?: (src: string) => HTMLImageElement | null; onImage?: () => void;
+  fog?: number;
+  /** Draw the walls over a picture that is itself the ground. Its own art usually shows them already. */
+  walls?: boolean; images?: (src: string) => HTMLImageElement | null; onImage?: () => void;
 }
 const TAU = Math.PI * 2;
 export const FONT = 'Jost, "Century Gothic", system-ui, sans-serif';
@@ -112,6 +114,14 @@ export function paint(c: Ctx, map: GameMap, o: PaintOptions) {
     const img = o.images?.(map.image.src);
     if (img) { c.globalAlpha = map.image.opacity; c.drawImage(img, map.image.x, map.image.y, map.image.w, map.image.h); c.globalAlpha = 1; }
   }
+  if (map.image?.ground && map.kind === 'square') {
+    const { x, y, w: iw, h: ih } = map.image;
+    c.save(); c.beginPath(); c.rect(x, y, iw, ih); c.clip();
+    // Rock dug out of the picture covers it.
+    c.beginPath(); c.rect(x, y, iw, ih); for (const r of groundOf(map)) trace(c, r, true); c.fillStyle = col.rock; c.fill('evenodd');
+    if (o.grid && k > 9) { c.globalAlpha = .4; gridLines(c, Math.max(x, X0), Math.max(y, Y0), Math.min(x + iw, X1), Math.min(y + ih, Y1), col.grid, px); c.globalAlpha = 1; }
+    c.restore();
+  }
   const seenHexes = map.kind === 'hex' ? visibleHexes(X0, Y0, X1, Y1) : [];
   if (map.kind === 'square') {
     const floor = new Path2D();
@@ -148,7 +158,7 @@ export function paint(c: Ctx, map: GameMap, o: PaintOptions) {
     c.beginPath(); smooth(c, l.pts); c.strokeStyle = river ? '#2f74a3' : '#6b4a2a'; c.lineWidth = river ? .17 : .1; if (!river) c.setLineDash([.28, .2]); c.stroke(); c.setLineDash([]);
   }
   c.strokeStyle = col.wall; c.lineWidth = .16; c.lineCap = 'square'; c.lineJoin = 'miter';
-  for (const i of by('wall')) { c.beginPath(); trace(c, i.pts, false); c.stroke(); }
+  if (wallsShow(map, o.walls)) for (const i of by('wall')) { c.beginPath(); trace(c, i.pts, false); c.stroke(); }
   for (const i of by('symbol')) {
     const img = picture(i.kind, col.ink, col.floor, o.onImage);
     if (img) { c.save(); c.translate(i.x, i.y); c.rotate((i.a * Math.PI) / 180); c.drawImage(img, -i.s / 2, -i.s / 2, i.s, i.s); c.restore(); }
@@ -222,6 +232,8 @@ function cover(c: Ctx, map: GameMap, o: PaintOptions, dpr: number) {
   g.fill();
   c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = o.fog ?? 1; c.drawImage(f, 0, 0); c.globalAlpha = 1;
 }
+/** Whether walls are drawn, and so can be picked. */
+export const wallsShow = (map: GameMap, asked = false) => !map.image?.ground || !!map.image.lines || asked;
 export const isSeen = (map: GameMap, x: number, y: number) =>
   !map.fog.on || !!map.fog.seen[map.kind === 'hex' ? hexKey(hexAt(x, y)) : `${Math.floor(x)},${Math.floor(y)}`];
 
@@ -234,10 +246,25 @@ function drawTokens(c: Ctx, map: GameMap, o: PaintOptions, px: number) {
     c.beginPath();
     // The party is round and foes are square, so sides never depend on colour alone.
     if (a.side === 'party') c.arc(a.x, a.y, r, 0, TAU); else c.roundRect(a.x - r * .92, a.y - r * .92, r * 1.84, r * 1.84, .1);
-    c.fillStyle = a.color; c.fill(); c.lineWidth = .05; c.strokeStyle = '#ffffff'; c.stroke();
+    c.fillStyle = a.color; c.fill();
+    const pic = a.pic && o.images?.(a.pic);
+    if (pic) {
+      // The colour stays as a ring round the picture.
+      const s = r - .055; c.save(); c.beginPath();
+      if (a.side === 'party') c.arc(a.x, a.y, s, 0, TAU); else c.roundRect(a.x - s * .92, a.y - s * .92, s * 1.84, s * 1.84, .07);
+      c.clip(); c.drawImage(pic, a.x - s, a.y - s, s * 2, s * 2); c.restore();
+      c.beginPath(); if (a.side === 'party') c.arc(a.x, a.y, r, 0, TAU); else c.roundRect(a.x - r * .92, a.y - r * .92, r * 1.84, r * 1.84, .1);
+    }
+    c.lineWidth = .05; c.strokeStyle = '#ffffff'; c.stroke();
     c.lineWidth = px; c.strokeStyle = '#000000aa'; c.stroke();
-    c.fillStyle = '#ffffff'; c.font = `600 ${a.letter.length > 2 ? .3 : a.letter.length > 1 ? .38 : .5}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(a.letter, a.x, a.y + .03);
+    if (pic) {
+      // The letters move to a corner, so three goblins with one face can be told apart.
+      c.font = `600 .24px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const w = Math.max(.3, c.measureText(a.letter).width + .14), x = a.x + r - w / 2 + .06, y = a.y + r - .1;
+      c.fillStyle = a.color; c.beginPath(); c.roundRect(x - w / 2, y - .15, w, .3, .1); c.fill(); c.lineWidth = .025; c.strokeStyle = '#ffffff'; c.stroke();
+      c.fillStyle = '#ffffff'; c.fillText(a.letter, x, y + .015);
+    } else { c.fillStyle = '#ffffff'; c.font = `600 ${a.letter.length > 2 ? .3 : a.letter.length > 1 ? .38 : .5}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(a.letter, a.x, a.y + .03); }
     if (a.down) { c.strokeStyle = o.look.map.select; c.lineWidth = .08; c.beginPath(); c.moveTo(a.x - .28, a.y - .28); c.lineTo(a.x + .28, a.y + .28); c.stroke(); }
     c.globalAlpha = 1;
   }
