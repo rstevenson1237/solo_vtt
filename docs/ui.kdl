@@ -65,6 +65,7 @@ rules "content/rules.kdl" {
         multiple-attack "each die is a turn of its own, with its own action and its own die to lose"
         lost-dice "yours to take off; a roll that is not a SUCCESS offers to"
         down "a creature with no dice; a character with more Wounds than Level"
+        creatures from="the open region's setting: a list by the foes, and a button on each key where some are met"
         characters from="a file from the Party page, or its records in this browser" writes-back=#false
     }
 }

@@ -2,6 +2,7 @@
   import { app } from '../lib/store.svelte';
   import { isSeen } from '../lib/draw';
   import type { Key } from '../lib/model';
+  import { creatureCalled, meet } from '../lib/muster';
   import Icon from './Icon.svelte';
   import Notes from './Notes.svelte';
   let query = $state(''), open = $state('');
@@ -31,6 +32,7 @@
       {#if open === k.id}
         <div class="in">
             <Notes value={k.note} label="Notes for {k.name || `key ${k.n}`}" placeholder="What is here? **bold**, *italic*, - list" save={(v) => set(k.id, (x) => { x.note = v; }, `note-${k.id}`)} />
+            {#if app.action && k.who?.some((w) => creatureCalled(w.name))}<div class="row wrap"><span class="small dim">Put on the map</span>{#each k.who.filter((w) => creatureCalled(w.name)) as w}<button class="btn small" title="{w.count} {w.name}, with the dice the Bestiary gives" onclick={() => meet(w.name, w.count, [k.x, k.y])}>{w.count === '1' ? '' : `${w.count} × `}{w.name}</button>{/each}</div>{/if}
             {#if app.doc.tables.length}<select class="stock" aria-label="Roll a table into these notes" value="" onchange={async (e) => { const id = e.currentTarget.value; e.currentTarget.value = ''; const got = await app.rollOn(id); if (got && keys.some((x) => x.id === k.id)) set(k.id, (x) => { x.note = x.note.trim() ? `${x.note.trimEnd()}\n\n${got}` : got; }); }}><option value="">Roll something in…</option>{#each app.doc.tables as t}<option value={t.id}>{t.name}</option>{/each}</select>{/if}
             <div class="row"><label class="row small"><span class="dim">No.</span><input class="num-in" value={k.n} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) set(k.id, (x) => { x.n = v; }); }} /></label><label class="row small grow"><span class="dim" style="white-space:nowrap">Leads to</span><select value={k.link ?? ''} onchange={(e) => { const v = e.currentTarget.value; set(k.id, (x) => { if (v) x.link = v; else delete x.link; }); }}><option value="">nowhere else</option>{#each app.doc.maps.filter((m) => m.id !== app.map.id) as m}<option value={m.id}>{m.name}</option>{/each}</select></label>
               {#if k.link && app.doc.maps.some((m) => m.id === k.link)}<button class="btn" onclick={() => app.travel(k.link!)}>Go</button>{/if}

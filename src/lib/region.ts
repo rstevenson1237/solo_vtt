@@ -1,14 +1,16 @@
 // Reads a region from a setting's own site: its maps, with every location keyed by its code and its write-up.
 // setting_builder writes the file in tools/tabletop.py; a change to the format is a change to both.
 import type { DungeonSpec } from 'artgen-mapgen/dungeon/spec.js';
-import { map as clean } from './backup';
+import { creatures, map as clean } from './backup';
 import { SYMBOLS } from './content';
 import { dungeonItems, entranceOf } from './generate';
-import { newMap, uid, type Campaign, type GameMap, type Item, type Key, type Pt } from './model';
+import { newMap, uid, type Campaign, type Creature, type GameMap, type Item, type Key, type Pt } from './model';
 
 export interface Region { book: string; title: string; name: string;
   /** Each map, and by key id the maps and locations beyond it that a key leads to. */
-  maps: GameMap[]; leads: Map<string, string[]> }
+  maps: GameMap[]; leads: Map<string, string[]>;
+  /** Every creature of the setting, not only this region's. */
+  creatures: Creature[] }
 const FORMAT = 'setting-tabletop', MOST = 1000;
 const list = (v: unknown): any[] => (Array.isArray(v) ? v.slice(0, 5000).filter((x) => x && typeof x === 'object') : []);
 const slug = (v: unknown) => String(v ?? '').replace(/[^\w.-]+/g, '-').slice(0, 90);
@@ -38,23 +40,26 @@ export function readRegion(j: any): Region {
     else continue;
     for (const k of list(m.keys)) {
       const id = uid(), to = Array.isArray(k.to) ? k.to.filter((t: unknown): t is string => typeof t === 'string').slice(0, 20) : [];
-      items.push({ id, t: 'key', n: k.code, name: k.name, note: k.note, x: k.x, y: k.y });
+      items.push({ id, t: 'key', n: k.code, name: k.name, note: k.note, x: k.x, y: k.y, who: k.creatures });
       if (to.length) leads.set(id, to);
     }
     maps.push(clean({ ...base, scale: m.scale, items, source: `${book}/${slug(m.id)}` }, base.id));
   }
   if (!maps.length) throw new Error('That region holds no map that can be drawn.');
-  return { book, title: String(j.title ?? '').slice(0, 200) || 'Untitled campaign', name: [code, j.name].filter(Boolean).join(' ').slice(0, 200), maps, leads };
+  return { book, title: String(j.title ?? '').slice(0, 200) || 'Untitled campaign', name: [code, j.name].filter(Boolean).join(' ').slice(0, 200), maps, leads, creatures: creatures(j.creatures) };
 }
 
 const keysOf = (m: GameMap) => m.items.filter((i): i is Key => i.t === 'key');
 /** Where the way into a map is: its first key that leads off it, or else what the map itself shows. */
 export function wayIn(m: GameMap): Pt { const k = keysOf(m).find((x) => x.link) ?? keysOf(m)[0]; return k ? [k.x, k.y] : entranceOf(m); }
 
-/** Adds the maps a campaign does not have yet, and joins keys to the maps they lead to, both ways. Returns the region's first map and how many came in. */
+/** Adds the maps a campaign does not have yet, takes the setting's creatures as they are now, and joins keys to the maps they lead to, both ways. Returns the region's first map and how many came in. */
 export function joinRegion(c: Campaign, r: Region): { first: string; added: number } {
   const fresh = r.maps.filter((m) => !c.maps.some((x) => x.source === m.source));
+  // A map already here stays as it was left; its keys only learn who is met there now.
+  for (const m of r.maps) for (const k of keysOf(m)) { const old = c.maps.find((x) => x.source === m.source)?.items.find((i): i is Key => i.t === 'key' && i.n === k.n); if (old && k.who) old.who = k.who; }
   c.maps.push(...fresh);
+  if (r.creatures.length) c.creatures = [...(c.creatures ?? []).filter((x) => !r.creatures.some((y) => y.name === x.name)), ...r.creatures];
   const book = c.maps.filter((m) => m.source?.startsWith(`${r.book}/`));
   for (const m of fresh) for (const k of keysOf(m)) for (const to of r.leads.get(k.id) ?? []) {
     const there = book.find((x) => x !== m && x.source === `${r.book}/${slug(to)}`) ?? book.find((x) => x.id !== m.id && keysOf(x).some((y) => y.n === to));

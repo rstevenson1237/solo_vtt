@@ -10,7 +10,12 @@ export interface Door { id: string; t: 'door'; x: number; y: number; a: number; 
 export interface Sym { id: string; t: 'symbol'; kind: string; x: number; y: number; a: number; s: number }
 export interface Text { id: string; t: 'text'; x: number; y: number; text: string; size: number }
 export interface Pen { id: string; t: 'pen'; pts: Pt[] }
-export interface Key { id: string; t: 'key'; n: string; name: string; note: string; x: number; y: number; link?: string }
+export interface Key { id: string; t: 'key'; n: string; name: string; note: string; x: number; y: number; link?: string;
+  /** Creatures its setting puts here, by name, and how many: 4, or 3-6. */
+  who?: Met[] }
+export interface Met { name: string; count: string }
+/** A creature from a setting's Bestiary, or one of its Named Creatures. */
+export interface Creature { name: string; ad: string; ma: number; special: string; numbers: string; note: string; named?: boolean }
 export interface Line { id: string; t: 'road' | 'river'; pts: Pt[] }
 export type Item = Shape | Wall | Door | Sym | Text | Pen | Key | Line;
 
@@ -43,6 +48,8 @@ export interface Actor {
   pic?: string;
   /** The letters were typed by hand, so a new name leaves them alone. */
   ownLetter?: boolean;
+  /** Stood in a place the party had not found, and not moved since. */
+  waiting?: boolean;
   /** Which Action Dice they declare in a fight, by field. */
   die?: string;
   /** Every die they rolled this round, highest first, when there was more than one. Each is a turn of its own. */
@@ -70,6 +77,8 @@ export interface Campaign {
   mapId: string; maps: GameMap[];
   actors: Actor[]; fields: Field[];
   tables: Table[];
+  /** The creatures of the setting its regions came from. */
+  creatures?: Creature[];
   /** Minutes since the campaign began. */
   clock: number; timers: Timer[];
   fight?: Fight;
