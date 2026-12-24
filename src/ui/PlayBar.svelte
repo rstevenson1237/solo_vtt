@@ -2,12 +2,14 @@
   // Dice and time, always in reach. Rolling options appear only once there are dice to roll.
   import { app } from '../lib/store.svelte';
   import { EDGES, edgesOf, emptyPool, fitting, SIDES } from '../lib/dice';
+  import { dots, passingIn, unitOf, weatherNow, type Due } from '../lib/passing';
   import { isWide, TURN, uid, WATCH, DAY } from '../lib/model';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import { warmDice } from '../lib/dicebox';
   const pool = $derived(app.pool), wide = $derived(isWide(app.map));
-  const step = $derived(wide ? WATCH : TURN), unit = $derived(wide ? 'watch' : 'turn');
+  const spot = $derived(app.spot), unit = $derived(app.action ? unitOf(app.doc) : wide ? 'watch' : 'turn'), pips = $derived(app.action ? dots(app.doc) : null);
+  const now = $derived(spot && passingIn(app.doc, spot)), due = $derived(app.due), offered = $derived<Due[]>(spot?.rating === 'SAFE' ? ['Events'] : ['Weather', 'Encounter', 'Distance']), weather = $derived(spot ? weatherNow(app.doc, spot) : '');
   const SHAPE: Record<number, string> = { 4: '12,3 22,20 2,20', 6: '4,4 20,4 20,20 4,20', 8: '12,2 21,12 12,22 3,12', 10: '12,2 21,10 21,14 12,22 3,14 3,10', 12: '12,2 21.500,9 18,20 6,20 2.500,9', 20: '12,2 20.700,7 20.700,17 12,22 3.300,17 3.300,7', 100: '12,2 21,10 21,14 12,22 3,14 3,10' };
   const groups = $derived([...new Set(pool.dice)].sort((a, b) => a - b).map((s) => ({ s, n: pool.dice.filter((d) => d === s).length })));
   const add = (s: number) => { if (app.set.dice3d) warmDice(); if (pool.dice.length < 20) app.pool = fitting({ ...pool, dice: [...pool.dice, s] }); };
@@ -16,7 +18,7 @@
   const timer = (id: string, f: (t: any) => void) => app.edit((d) => f(d.timers.find((t) => t.id === id)), `timer-${id}`);
 </script>
 
-<div class="play float" role="toolbar" aria-label="Dice and time">
+<div class="play float" class:region={!!spot} role="toolbar" aria-label="Dice and time">
   {#if pool.dice.length}
     <div class="pool float pop">
       {#each groups as g}<button class="btn die" title="Take one away" aria-label="{g.n} d{g.s}, take one away" onclick={() => drop(g.s)}>{g.n}d{g.s === 100 ? '%' : g.s}<Icon name="x" size={13} /></button>{/each}
@@ -37,7 +39,7 @@
       <button class="btn plain timer num" class:low={t.left <= 1} title="{t.name}: {t.left} {t.left === 1 ? 'turn' : 'turns'} left" onclick={() => (app.timersOpen = true)}><span class="cut">{t.name}</span><span class="short">{t.name.split(' ')[0]}</span> <b>{t.left}</b></button>
     {/each}
     <Menu label="Clock and timers" cls="btn plain" up right wide bind:open={app.timersOpen}>
-      {#snippet button()}<Icon name="clock" size={18} /><span class="num">{app.clockText()}</span>{/snippet}
+      {#snippet button()}<Icon name="clock" size={18} /><span class="num">{app.clockText()}</span>{#if pips}<span class="pips" role="img" title={pips.label} aria-label={pips.label}>{#each { length: pips.of } as _, i}<i class:on={i <= pips.at}></i>{/each}</span>{/if}{/snippet}
       {#snippet children()}
         <div class="row wrap">{#each [['Turn', TURN], ['Hour', 60], ['Watch', WATCH], ['Day', DAY]] as [l, m]}<button class="btn" onclick={() => app.pass(m as number)}>+ {l}</button>{/each}</div>
         <p class="small dim">A turn is 10 minutes. Timers count in turns.</p>
@@ -55,7 +57,22 @@
           <button class="btn" onclick={() => app.edit((d) => { d.timers.push({ id: uid(), name: 'Encounter check', left: 2, every: 2, chance: 1, table: d.tables.find((t) => /wander|encounter/i.test(t.name))?.id }); })}><Icon name="plus" size={16} />Repeating check</button></div>
       {/snippet}
     </Menu>
-    <button class="btn" title="Pass one {unit} (.)" onclick={() => app.pass(step)} data-testid="pass">+1 {unit}</button>
+    {#if spot && now}
+      <Menu label={spot.rating === 'DANGEROUS' ? `Danger ${now.danger}` : spot.name} title="How things stand in {spot.name}" cls="btn plain" up right wide>
+        {#snippet button()}{#if spot.rating === 'DANGEROUS'}<span class="num">Danger {now.danger}</span>{:else}<span class="cut where">{spot.name}</span>{/if}{/snippet}
+        {#snippet children(close)}
+          <div><strong>{spot.name}</strong> <span class="small dim">{spot.rating}, d{spot.die}</span></div>
+          {#if now.last.title}<p><strong>{now.last.title}.</strong> {now.last.text}</p>{/if}
+          {#if weather && !now.last.title.startsWith('Weather')}<p class="small dim">{weather}</p>{/if}
+          {#if spot.rating === 'DANGEROUS'}{#if !now.last.text.startsWith('Danger') && !now.last.title.startsWith('Danger')}<p>{spot.rows[now.danger]}</p>{/if}
+            <div class="row"><span class="small dim">Danger die</span><div class="seg" role="group" aria-label="Danger die">{#each [6, 5, 4, 3, 2, 1] as n}<button class="num" aria-pressed={n === now.danger} aria-label="Set Danger to {n}" onclick={() => app.setDanger(n)}>{n}</button>{/each}</div></div>
+          {:else}<div class="row wrap">{#each offered as name}<button class="btn" disabled={app.throwing} onclick={() => { close(); void app.rollDue(name); }}>Roll {name}</button>{/each}</div>{/if}
+        {/snippet}
+      </Menu>
+      {#if due}<button class="btn due" disabled={app.throwing} title="The {due} table is due" onclick={() => app.rollDue(due)}>Roll {due}</button>{/if}
+    {/if}
+    <button class="btn" title="Pass one {unit} (.)" disabled={!!spot && app.throwing} onclick={() => app.passOne()} data-testid="pass">+1 {unit}</button>
+    {#if spot}<button class="btn main" disabled={app.throwing} title={spot.rating === 'SAFE' ? 'Roll the Difficulty die; no time passes' : `Roll the Difficulty die, and a ${unit} passes`} onclick={() => app.move()}>Move d{spot.die}</button>{/if}
   </div>
 </div>
 
@@ -72,6 +89,8 @@
   .die { padding: 0 8px; gap: 3px; }
   .card { border: 1px solid var(--line); border-radius: var(--r); padding: 8px; display: grid; gap: 6px; } .n { width: 64px; }
   @container (max-width: 790px) { .pool { flex-wrap: wrap; justify-content: center; max-width: calc(100cqw + 20px); gap: 4px; } .pool .seg button { padding-inline: 6px; } .play { flex-wrap: wrap; justify-content: center; row-gap: 0; } .play > .sep { display: none; } }
+  .play.region { flex-direction: column; gap: 0; } .region > .sep { display: none; } .region .time { flex-wrap: wrap; justify-content: center; } .where { max-width: 9rem; } .due { border-color: var(--accent); color: var(--accent); }
+  .pips { display: inline-flex; gap: 3px; margin-left: 2px; } .pips i { width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--dim); } .pips i.on { background: var(--text); border-color: var(--text); }
   .short { display: none; } @media (max-width: 1180px) { .timer .cut { display: none; } .short { display: inline; } }
   @media (max-width: 719px) {
     .play { flex-direction: column; border: 0; box-shadow: none; border-radius: 0; width: 100%; padding: 4px 8px; } .play > .sep { display: none; }

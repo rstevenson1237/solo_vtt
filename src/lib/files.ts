@@ -2,7 +2,7 @@
 import { app, booksOf } from './store.svelte';
 import { isRegion, joinRegion, readRegion } from './region';
 import { readBackup } from './backup';
-import { clockText, COLOURS, isWide, newCampaign, nextLetter, uid, type Actor } from './model';
+import { COLOURS, newCampaign, nextLetter, uid, type Actor } from './model';
 import { packed } from './pictures';
 import { isSheetFile, readSheet, tokenOf, type Sheet } from './sheets';
 import { setRules, startFields } from './rules';
@@ -31,7 +31,7 @@ async function takeRegion(j: unknown, add = false) {
   if (!add && !(app.open && (books.includes(r.book) || (app.action && !books.length)))) {
     const kept = (await app.library()).find((s) => s.books?.includes(r.book));
     if (kept) await app.openSaved(kept.id);
-    else { const c = newCampaign(r.title, r.maps[0]!, 'action'); c.maps = []; joinRegion(c, r); app.begin(c); app.openRegion(r); app.say(`${r.name} is open in a new campaign.${app.map.fog.on ? ' Its rooms show as the party explores.' : ''}`); return; }
+    else { const c = newCampaign(r.title, r.maps[0]!, 'action'); c.maps = []; c.clock = 0; joinRegion(c, r); app.begin(c); app.openRegion(r); app.say(`${r.name} is open in a new campaign.${app.map.fog.on ? ' Its rooms show as the party explores.' : ''}`); return; }
   }
   app.dialog = ''; app.openRegion(r);
 }
@@ -74,8 +74,7 @@ export async function takeFile(input: HTMLInputElement, add = false) {
   } catch (e) { app.say(e instanceof Error ? e.message : 'That file could not be read.'); }
 }
 export function journalText(): string {
-  const wide = isWide(app.map);
-  return `# ${app.doc.name}\n\n` + app.doc.log.map((e) => `- **${clockText(e.clock, wide)}** ${e.title}${e.text && e.type !== 'roll' ? `: ${e.text}` : ''}`).join('\n') + '\n';
+  return `# ${app.doc.name}\n\n` + app.doc.log.map((e) => `- **${app.clockText(e.clock)}** ${e.title}${e.text && e.type !== 'roll' ? `: ${e.text}` : ''}`).join('\n') + '\n';
 }
 
 /** Characters from the Party page come in as tokens, or bring the tokens they already have up to date. */

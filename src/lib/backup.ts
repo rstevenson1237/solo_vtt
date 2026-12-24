@@ -1,7 +1,7 @@
 // Reads a backup file. Nothing in it is trusted: each part is rebuilt piece by piece, so a damaged file opens with
 // what can be saved of it and can never stop the app from starting.
 import { DOORS, doorKind, RULES, TERRAIN } from './content';
-import { newCampaign, newMap, uid, type Actor, type Campaign, type Creature, type Entry, type Field, type GameMap, type Item, type Pt, type Timer } from './model';
+import { newCampaign, newMap, uid, type Actor, type Campaign, type Creature, type Entry, type Field, type GameMap, type Item, type Passing, type Place, type Pt, type Timer } from './model';
 
 const num = (v: unknown, or = 0, lo = -1e5, hi = 1e5) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or);
 const str = (v: unknown, or = '', most = 20_000) => (typeof v === 'string' ? v.slice(0, most) : typeof v === 'number' ? String(v) : or);
@@ -35,6 +35,13 @@ export function creatures(v: unknown): Creature[] {
   const all = list(v, 1000).map((c): Creature => ({ name: str(c.name, '', 200).trim(), ad: str(c.ad, '1d6', 20), ma: Math.floor(num(c.ma, 1, 1, 40)), special: str(c.special, '', 2000), numbers: str(c.numbers, '1', 20), note: str(c.note), ...(c.named ? { named: true } : {}) }));
   return all.filter((c, i) => c.name && all.findIndex((x) => x.name === c.name) === i);
 }
+const rows = (v: any): Record<string, string> => Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, str(v?.[n], '', 2000)]));
+/** A setting's region, or null when its rating or its die is not one there is. */
+export function place(p: any): Place | null {
+  if (!p || typeof p !== 'object' || !p.id || !['SAFE', 'WILD', 'DANGEROUS'].includes(p.rating) || ![4, 6, 8, 10, 12].includes(p.die)) return null;
+  return { id: str(p.id, '', 200), name: str(p.name, '', 200), rating: p.rating, die: p.die, rows: rows(p.rows), weather: rows(p.weather), distance: rows(p.distance) };
+}
+const passing = (t: any): Passing => ({ region: str(t.region, '', 200), danger: Math.round(num(t.danger, 6, 1, 6)), events: num(t.events, 0, 0), met: t.met === 'Encounter' || t.met === 'Distance' ? t.met : '', weather: { n: Math.round(num(t.weather?.n, 0, 0, 6)), until: num(t.weather?.until, 0, 0) }, last: { title: str(t.last?.title, '', 200), text: str(t.last?.text, '', 2000) } });
 /** One map, rebuilt from whatever was read. */
 export function map(m: any, id: string): GameMap {
   const base = newMap(m.kind === 'hex' ? 'hex' : 'square', str(m.name, 'Map', 200) || 'Map'), own = ids(), cell = /^-?\d{1,5},-?\d{1,5}$/;
@@ -43,7 +50,7 @@ export function map(m: any, id: string): GameMap {
   const seen = Object.fromEntries(Object.keys(m.fog?.seen && typeof m.fog.seen === 'object' ? m.fog.seen : {}).filter((k) => cell.test(k)).map((k) => [k, 1 as const]));
   const im = m.image;
   return {
-    ...base, id, ...(m.source ? { source: str(m.source, '', 200) } : {}), hexes, items: list(m.items).map((i) => item(i, own(i.id))).filter((i): i is Item => !!i),
+    ...base, id, ...(m.source ? { source: str(m.source, '', 200) } : {}), ...(m.region ? { region: str(m.region, '', 200) } : {}), hexes, items: list(m.items).map((i) => item(i, own(i.id))).filter((i): i is Item => !!i),
     scale: { per: num(m.scale?.per, base.scale.per, 0.01), unit: str(m.scale?.unit, base.scale.unit, 30) },
     fog: { on: !!m.fog?.on, radius: num(m.fog?.radius, base.fog.radius, 0, 30), seen },
     // A picture travels inside the file. A link to somewhere else is never followed.
@@ -69,5 +76,5 @@ export function readBackup(text: string): Campaign {
   const log = list(c.log, 100_000).map((e): Entry => ({ id: own(e.id), at: num(e.at, 0, 0, 1e14), clock: num(e.clock, 0, 0, 1e9), type: ['note', 'roll', 'table', 'time', 'fight'].includes(e.type) ? e.type : 'note', title: str(e.title), ...(e.text ? { text: str(e.text) } : {}) }));
   const f = c.fight, fight = f && typeof f === 'object' && (f.declaring || actors.some((a) => a.init !== undefined)) ? { mode: f.mode === 'each' ? 'each' as const : 'side' as const, round: num(f.round, 1, 1), turn: num(f.turn, 0, 0, 1), first: f.first === 'foe' ? 'foe' as const : 'party' as const, ...(actors.some((a) => a.id === f.who) ? { who: f.who } : {}), ...(Number.isInteger(f.nth) && f.nth > 0 ? { nth: num(f.nth, 0, 0, 40) } : {}), ...(f.declaring ? { declaring: true } : {}) } : undefined;
   return { ...base, id: str(c.id, '', 60) || base.id, made: num(c.made, base.made, 0, 1e14), changed: num(c.changed, base.changed, 0, 1e14), ...(RULES.some((r) => r.id === c.rules) ? { rules: c.rules } : {}), ...(Number.isFinite(c.backedUp) ? { backedUp: c.backedUp } : {}),
-    maps, mapId: has.has(c.mapId) ? c.mapId : maps[0]!.id, tables, fields, actors, ...(list(c.creatures).length ? { creatures: creatures(c.creatures) } : {}), timers, log, clock: num(c.clock, 480, 0, 1e9), ...(fight ? { fight } : {}) };
+    maps, mapId: has.has(c.mapId) ? c.mapId : maps[0]!.id, tables, fields, actors, ...(list(c.creatures).length ? { creatures: creatures(c.creatures) } : {}), ...(list(c.places).length ? { places: list(c.places, 500).map(place).filter((p): p is Place => !!p) } : {}), ...(c.passing && typeof c.passing === 'object' ? { passing: passing(c.passing) } : {}), timers, log, clock: num(c.clock, 480, 0, 1e9), ...(fight ? { fight } : {}) };
 }

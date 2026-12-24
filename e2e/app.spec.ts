@@ -217,6 +217,22 @@ test('a setting\'s creatures stand up from their key, and join from the Bestiary
   await page.getByRole('button', { name: 'Choose a creature' }).click(); await page.getByRole('button', { name: /Snake Man\s*2d6, Multiple Attack 2/ }).click(); await expect(page.getByLabel('How many')).toHaveValue('6'); await page.getByLabel('How many').fill('2');
   await page.getByRole('button', { name: 'Add', exact: true }).click(); await expect(row('Snake Man 5')).toContainText('2/2d6');
 });
+test('a region\'s own dice: a move in a dungeon, the Danger die, and the weather outside', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const six = (w: string) => Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n, `${w} ${n}`])), key = (code: string, to: string) => ({ code, name: code, note: 'x', x: 8, y: 5, to: [to] });
+  const region = (code: string, name: string, rating: string, die: string, to: string) => ({ format: 'setting-tabletop', version: 1, setting: 'the-isle', title: 'The Isle', region: code, name, rating, die, rows: six(name), weather: six('Sky'), distance: six('Far'), maps: [{ id: code, name, cols: 40, rows: 20, scale: { per: 5, unit: 'feet' }, picture: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"></svg>', keys: [key(`${code}.1`, to)] }] });
+  await page.route((u) => u.pathname.startsWith('/book/'), (r) => r.fulfill({ json: r.request().url().includes('HA') ? region('HA', 'Vault', 'DANGEROUS', 'd10', 'E.1') : region('E', 'Jungle', 'WILD', 'd8', 'HA.1') }));
+  const toast = page.getByTestId('toast'), clock = page.getByRole('button', { name: 'Clock and timers' }), danger = page.getByRole('button', { name: /^Danger \d$/ });
+  await page.goto('/?open=/book/E.json'); await expect(toast).toContainText('new campaign'); await saved(page); await page.goto('/?open=/book/HA.json'); await expect(toast).toContainText('HA Vault is in.'); await toast.getByRole('button', { name: 'Bring the party in' }).click();
+  await expect(clock).toContainText('Day 1, watch 1, turn'); const turn = +/turn (\d+)/.exec((await clock.textContent())!)![1]!;
+  await page.getByRole('button', { name: 'Move d10' }).click(); await expect(toast).toContainText(/Difficulty \d+, (SUCCESS|COMPLICATION|FAILURE)/); await expect(clock).toContainText(`turn ${turn + 1}`);
+  await danger.click(); await page.getByRole('button', { name: 'Set Danger to 3' }).click(); await expect(page.getByText('Danger 3. Vault 3')).toBeVisible(); await page.keyboard.press('Escape'); await expect(danger).toHaveText('Danger 3');
+  await page.getByRole('tab', { name: 'Journal' }).click(); await expect(page.getByLabel('Notebook').getByText('Vault 3')).toBeVisible();
+  // Out into the jungle, where a watch passes at a time, and back in: Danger starts again.
+  await page.getByRole('tab', { name: 'Keys' }).click(); await page.getByRole('button', { name: /^HA\.1/ }).click(); await page.getByRole('button', { name: 'Go', exact: true }).click(); await expect(clock).toHaveText(/Day 1, watch 1$/);
+  await page.getByRole('button', { name: 'Roll Weather' }).click(); await expect(toast).toContainText(/Weather \d\. Sky \d Lasts/); await expect(page.getByRole('button', { name: 'Roll Weather' })).toHaveCount(0);
+  await page.getByTestId('pass').click(); await expect(clock).toContainText('watch 2'); await page.getByRole('button', { name: /^E\.1/ }).click(); await page.getByRole('button', { name: 'Go', exact: true }).click(); await expect(danger).toHaveText('Danger 6');
+});
 test('a region opens from its setting\'s page, keyed, and its keys lead to the region next door', async ({ page }) => {
   const room = (id: string, x: number) => ({ id, shape: 'rect', x, y: 2, w: 6, h: 6, number: false, label: id }), key = (code: string, name: string, x: number, to: string[]) => ({ code, name, note: `**The smell:** of ${name}.`, x, y: 5, to });
   const book = { format: 'setting-tabletop', version: 1, setting: 'the-isle', title: 'The Isle', die: 'd6' };
